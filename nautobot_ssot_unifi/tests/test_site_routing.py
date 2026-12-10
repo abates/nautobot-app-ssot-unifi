@@ -1,6 +1,7 @@
 """Verify that the adapter routes requests by the UniFi site name."""
 
 import logging
+import secrets
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import AsyncMock, patch
@@ -42,7 +43,7 @@ class SiteRoutingTests(TestCase):
                 host="controller.example",
                 port=443,
                 username="reader",
-                password="test-only",
+                password=secrets.token_hex(8),
                 verify_cert=True,
                 timeout=1,
             )
