@@ -1,0 +1,1 @@
+Added namespace-scoped IPAM identities, address rules, and deferred primary address updates with assignment ownership checks.

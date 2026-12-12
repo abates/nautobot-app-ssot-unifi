@@ -1,0 +1,2 @@
+Fixed device loading for models outside the hardware catalog and ports with optional media or netmask fields.
+Added cloud gateway and mobile broadband categories and 2.5G and 10G copper interface types.
