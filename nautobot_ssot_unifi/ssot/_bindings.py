@@ -10,8 +10,9 @@ _CLAIM_PATHS = {
     "wirelessnetwork": frozenset({"name", "ssid", "mode", "enabled", "authentication", "hidden"}),
     "device": frozenset({"software_version"}),
     "interface": frozenset({"mode", "untagged_vlan", "tagged_vlans"}),
+    "vlan": frozenset({"name", "vid", "vlan_group", "status"}),
 }
-_APP_LABELS = {"device": "dcim", "interface": "dcim", "wirelessnetwork": "wireless"}
+_APP_LABELS = {"device": "dcim", "interface": "dcim", "vlan": "ipam", "wirelessnetwork": "wireless"}
 
 
 def _text(value):
@@ -188,6 +189,8 @@ class _BindingSession:
         self._seen = set()
         self._missing_os = set()
         self.retained_primaries = {}
+        self.retained_membership = {}
+        self.membership_fields = {}
 
     def observe_interfaces(self, site_id, device_id, source_ids):
         """Hold OS-only substitutions when an old OS identity is also omitted."""
@@ -208,9 +211,10 @@ class _BindingSession:
     def _model(kind):
         from nautobot.dcim.models import Device, Interface
 
+        from nautobot.ipam.models import VLAN
         from nautobot.wireless.models import WirelessNetwork
 
-        return {"device": Device, "interface": Interface, "wirelessnetwork": WirelessNetwork}[kind]
+        return {"device": Device, "interface": Interface, "vlan": VLAN, "wirelessnetwork": WirelessNetwork}[kind]
 
     def targets(self, kind):
         return [

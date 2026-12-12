@@ -1,6 +1,6 @@
 """Nautobot DiffSync models for Unifi SSoT."""
 
-from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Optional
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Optional, TypedDict
 import uuid
 
 from diffsync.exceptions import ObjectNotCreated, ObjectNotUpdated, ObjectNotDeleted
@@ -9,7 +9,7 @@ from nautobot_ssot.contrib import NautobotModel, CustomFieldAnnotation, ObjectMe
 
 from nautobot.extras.models import Tag, Status
 from nautobot.dcim.models import DeviceType, Device, Location, ControllerManagedDeviceGroup, Interface
-from nautobot.ipam.models import IPAddress, Prefix, IPAddressToInterface
+from nautobot.ipam.models import IPAddress, Prefix, IPAddressToInterface, VLAN
 from nautobot.ipam.choices import PrefixTypeChoices
 
 from nautobot.wireless.choices import WirelessNetworkModeChoices
@@ -160,15 +160,31 @@ class _BoundModelMixin:
 
     @classmethod
     def _guard_extension_fields(cls, adapter, target_id, attrs):
-        """Check wireless field claims while holding the inventory transaction."""
+        """Check requested wireless and VLAN field claims under the write lock."""
         if cls._modelname == "wireless_network":
             _claim_available(
-                target_id,
-                adapter.job._unifi_bindings.integration_id,
-                lock=True,
-                model=cls._model,
-                paths=_CLAIM_PATHS["wirelessnetwork"],
+                target_id, adapter.job._unifi_bindings.integration_id,
+                lock=True, model=cls._model, paths=_CLAIM_PATHS["wirelessnetwork"],
             )
+            return
+        if cls._modelname not in {"interface", "vlan"}:
+            return
+        ownership = attrs.get("unifi_ownership") or {}
+        paths = (
+            {"mode", "untagged_vlan", "tagged_vlans"}
+            if cls._modelname == "interface"
+            else {"name", "vid", "vlan_group", "status"}
+        )
+        if cls._modelname == "interface":
+            session = adapter.job._unifi_bindings
+            written = {key.split("__")[0] for key in attrs}
+            newly_claimed = set(ownership.get("field_paths", [])) - session.index.claimed_paths("interface", target_id)
+            paths &= written | newly_claimed
+        if "unifi_ownership" in attrs or any(key.split("__")[0] in paths for key in attrs):
+            _claim_available(
+                target_id, adapter.job._unifi_bindings.integration_id, lock=True, model=cls._model, paths=paths
+            )
+
 
     def delete(self):
         """This inventory increment never deletes a Device or Interface."""
@@ -361,6 +377,67 @@ class InterfaceModel(ActiveStatusMixin, _BoundModelMixin, NautobotModel):
         """
         attrs = {**attrs, "name": attrs["label"]}
         return super().create(adapter, ids, attrs)
+
+
+class _VlanReference(TypedDict):
+    id: uuid.UUID
+
+
+class VlanInterfaceModel(InterfaceModel):
+    """Opt-in presence-aware native VLAN membership with transactional claims."""
+
+    _attributes = InterfaceModel._attributes + ("mode", "untagged_vlan__id", "tagged_vlans", "unifi_ownership")
+    mode: str = ""
+    untagged_vlan__id: Optional[uuid.UUID] = None
+    tagged_vlans: list[_VlanReference] = []
+    unifi_ownership: Annotated[
+        Optional[dict[str, Any]], ObjectMetadataAnnotation(metadata_type_name=_OWNERSHIP_TYPE, data_type="json")
+    ] = None
+
+    def update(self, attrs):
+        """Only authoritative membership fields may change after target loading."""
+        attrs = dict(attrs)
+        fields = self._attributes[len(InterfaceModel._attributes) :]
+        if self.id in self.adapter.job._unifi_bindings.retained_membership:
+            authoritative = self.adapter.job._unifi_bindings.membership_fields.get(self.id, frozenset())
+            for field in fields:
+                if field not in authoritative and not (field == "unifi_ownership" and authoritative):
+                    attrs.pop(field, None)
+        elif any(field in attrs for field in fields):
+            for field in fields:
+                attrs.setdefault(field, getattr(self, field))
+        return super().update(attrs)
+
+    @classmethod
+    def _update_obj_with_parameters(cls, obj, parameters, adapter):
+        # Native validation sees the desired mode, not a stale tagged set that
+        # would forbid an otherwise valid tagged -> access transition.
+        if (
+            "mode" in parameters
+            and "tagged_vlans" in parameters
+            and obj.pk
+            and Interface.objects.filter(pk=obj.pk).exists()
+        ):
+            obj.tagged_vlans.clear()
+        return super()._update_obj_with_parameters(obj, parameters, adapter)
+
+
+class VLANModel(ActiveStatusMixin, _BoundModelMixin, NautobotModel):
+    """Exact source network identity, distinct from mutable VID and name."""
+
+    _model = VLAN
+    _modelname = "vlan"
+    _identifiers = ("id",)
+    _attributes = ("name", "vid", "vlan_group__id", "status__name", "unifi_ownership")
+    id: uuid.UUID
+    name: str
+    vid: int
+    vlan_group__id: uuid.UUID
+    status__name: str = "Active"
+    status_id: Optional[uuid.UUID] = None
+    unifi_ownership: Annotated[
+        dict[str, Any], ObjectMetadataAnnotation(metadata_type_name=_OWNERSHIP_TYPE, data_type="json")
+    ]
 
 
 class PrefixModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):

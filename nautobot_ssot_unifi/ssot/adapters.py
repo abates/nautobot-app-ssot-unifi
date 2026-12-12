@@ -29,6 +29,8 @@ from nautobot_ssot_unifi.ssot._bindings import (
 from nautobot_ssot_unifi.ssot._ownership import _claim_available
 from nautobot_ssot_unifi.ssot._wireless import _read_source_authentication, _wireless_rows
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
+from nautobot_ssot_unifi.ssot._ownership import _claim_available
+from nautobot_ssot_unifi.ssot._vlans import _included_sites, _networks, _membership_fields, _VlanHold, _wan_without_vlan
 
 from nautobot_ssot_unifi.unifi import Client
 
@@ -73,6 +75,14 @@ class UnifiAdapterMixin:
                 + ("wireless_network", "wireless_assignment")
             )
 
+    def _configure_vlans(self, job):
+        """Enable native VLAN inventory only for the explicit Job option."""
+        self.sync_vlans = getattr(job, "sync_vlans", False) is True
+        if self.sync_vlans:
+            self.interface = models.VlanInterfaceModel
+            self.vlan = models.VLANModel
+            self.top_level = ("vlan",) + self.top_level
+
 
 class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
     """Adapter to connect to Nautobot."""
@@ -83,14 +93,23 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
         """Initialize the adapter."""
         super().__init__(*args, job=job, sync=sync, **kwargs)
         self._primary_ips = []
+        self._configure_vlans(job)
         self._configure_wireless(job)
 
     def _load_objects(self, diffsync_model):
-        if diffsync_model._modelname in {"device", "interface", "wireless_network"}:
+        if diffsync_model._modelname in {"device", "interface", "vlan", "wireless_network"}:
             kind = getattr(diffsync_model, "_binding_kind", diffsync_model._modelname)
             targets = self.job._unifi_bindings.targets(kind)
             for obj in diffsync_model._get_queryset().filter(pk__in=targets):
                 self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
+                retained = self.job._unifi_bindings.retained_membership.get(obj.pk)
+                if retained is not None and diffsync_model._modelname == "interface":
+                    target = self.get("interface", str(obj.pk))
+                    authoritative = self.job._unifi_bindings.membership_fields.get(obj.pk, frozenset())
+                    for field in models.VlanInterfaceModel._attributes[len(models.InterfaceModel._attributes) :]:
+                        if field in authoritative or (field == "unifi_ownership" and authoritative):
+                            continue
+                        setattr(retained, field, getattr(target, field))
             return
         if diffsync_model._modelname == "ip_address_to_interface":
             targets = self.job._unifi_bindings.targets("interface")
@@ -173,6 +192,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         self._held = []
         self._configure_wireless(job)
         self.debug = kwargs.get("debug", False)
+        self._configure_vlans(job)
         self.namespace_name = namespace_name
         self.address_scope_resolver = address_scope_resolver or AddressScopeResolver(None, namespace_name)
 
@@ -268,6 +288,93 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             address = getattr(native, family)
             setattr(device, f"{family}__host", address.host if address else None)
             setattr(device, f"{family}__parent__namespace__name", address.parent.namespace.name if address else None)
+
+    @sync_to_async
+    def _load_vlans(self, site_id, raw_networks):
+        from django.db.models import Q
+        from nautobot.ipam.models import VLAN
+
+        group = self.job._unifi_vlan_groups[site_id]
+        rows, held = _networks(raw_networks)
+        self._held.extend(
+            {"kind": "vlan", "site_id": site_id, "source_id": source_id, "reason": reason} for source_id, reason in held
+        )
+        # WAN configurations without a VLAN are not switch-tagging candidates.
+        # Keep untagged/held LAN networks unresolved: no native VID was reported.
+        networks = {row["_id"]: None for row in raw_networks if not _wan_without_vlan(row)}
+        for row in rows:
+            try:
+                target_id = self.job._unifi_bindings.plan(
+                    "vlan", site_id, row["source_id"], {"vlan_group_id": group, "vid": row["vid"]}
+                )
+                if (
+                    VLAN.objects.filter(vlan_group_id=group)
+                    .exclude(pk=target_id)
+                    .filter(Q(vid=row["vid"]) | Q(name=row["name"]))
+                    .exists()
+                ):
+                    raise _VlanHold("duplicate-vlan")
+                _claim_available(
+                    target_id,
+                    self.job._unifi_bindings.integration_id,
+                    model=VLAN,
+                    paths=("name", "vid", "vlan_group", "status"),
+                )
+            except (_BindingHold, _VlanHold) as error:
+                self._held.append(
+                    {"kind": "vlan", "site_id": site_id, "source_id": row["source_id"], "reason": error.reason}
+                )
+                continue
+            document = self.job._unifi_bindings.documents[("vlan", target_id)]
+            document["field_paths"] = ["name", "status", "vid", "vlan_group"]
+            self.add(
+                self.vlan(
+                    id=target_id, name=row["name"], vid=row["vid"], vlan_group__id=group, unifi_ownership=document
+                )
+            )
+            networks[row["source_id"]] = target_id
+        return networks
+
+    @sync_to_async
+    def _load_membership(self, interface, site_id, source_id, port, profiles, overrides, networks):
+        from nautobot.dcim.models import Interface
+
+        document = dict(self.job._unifi_bindings.documents[("interface", interface.id)])
+        interface.unifi_ownership = document
+        fields, reason = _membership_fields(port, profiles, overrides, networks)
+        if fields.get("untagged_vlan__id") is not None and "mode" not in fields:
+            current_mode = Interface.objects.filter(pk=interface.id).values_list("mode", flat=True).first()
+            if not current_mode:
+                # Native validation requires a mode; incomplete source policy
+                # cannot establish one or turn a known VLAN into an access port.
+                fields.pop("untagged_vlan__id")
+                reason = "incomplete-membership"
+        try:
+            if not fields:
+                raise _VlanHold(reason or "incomplete-membership")
+            _claim_available(
+                interface.id,
+                self.job._unifi_bindings.integration_id,
+                model=Interface,
+                paths=tuple(field.split("__")[0] for field in fields),
+            )
+        except (_VlanHold, _BindingHold) as error:
+            self._held.append(
+                {"kind": "vlan-membership", "site_id": site_id, "source_id": source_id, "reason": error.reason}
+            )
+            self.job._unifi_bindings.retained_membership[interface.id] = interface
+            return
+        authoritative = frozenset(fields)
+        self.job._unifi_bindings.membership_fields[interface.id] = authoritative
+        document["field_paths"] = sorted(set(document["field_paths"]) | {field.split("__")[0] for field in fields})
+        self.job._unifi_bindings.documents[("interface", interface.id)] = document
+        if reason:
+            self._held.append({"kind": "vlan-membership", "site_id": site_id, "source_id": source_id, "reason": reason})
+            self.job._unifi_bindings.retained_membership[interface.id] = interface
+        else:
+            self.job._unifi_bindings.retained_membership.pop(interface.id, None)
+        for field, value in fields.items():
+            setattr(interface, field, [{"id": entry} for entry in value] if field == "tagged_vlans" else value)
 
     @sync_to_async
     def _debug(self, *args, **kwargs):
