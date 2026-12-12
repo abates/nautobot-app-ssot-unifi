@@ -1,1 +1,1 @@
-Forwarded source adapter arguments to the DiffSync constructor.
+Fixed the source adapter constructor to pass arguments to DiffSync.
