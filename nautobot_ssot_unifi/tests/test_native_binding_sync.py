@@ -20,6 +20,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from nautobot.dcim.models import Controller, ControllerManagedDeviceGroup, Device, Interface, Platform
 from nautobot.extras.models import ObjectMetadata, Tag
+from nautobot.ipam.models import IPAddress, IPAddressToInterface, Namespace, Prefix
 
 from nautobot_ssot_unifi.const import UNIFI_MAP, UNIFI_SSOT_TAG
 from nautobot_ssot_unifi.jobs import UnifiDataSource
@@ -261,3 +262,59 @@ class NativeBindingSyncTests(binding_metadata.BindingMetadataFixture, TestCase):
         self.assertEqual(
             {row.location_type__name for row in source.get_all("site")}, {self.location.location_type.name}
         )
+
+    def test_normal_job_sync_preserves_a_newer_primary_without_source_management_evidence(self):
+        self.session()
+        namespace, _ = Namespace.objects.get_or_create(name="Global")
+        parent = Prefix.objects.create(namespace=namespace, prefix="203.0.113.0/24", type="network", status=self.status)
+        previous = IPAddress.objects.create(parent=parent, address="203.0.113.10/24", status=self.status)
+        current = IPAddress.objects.create(parent=parent, address="203.0.113.20/24", status=self.status)
+        tag = Tag.objects.get(name=UNIFI_SSOT_TAG)
+        parent.tags.add(tag)
+        for address in (previous, current):
+            address.tags.add(tag)
+            IPAddressToInterface.objects.create(ip_address=address, interface=self.interface)
+        self.device.primary_ip4 = previous
+        self.device.validated_save()
+        self.location.location_type.content_types.add(ContentType.objects.get_for_model(Controller))
+        self.controller.external_integration = self.integration
+        self.controller.validated_save()
+        source = UnifiAdapter(
+            job=self.job,
+            controller_name=self.controller.name,
+            default_location_name=self.location.name,
+            default_location_type=self.location.location_type.name,
+        )
+        raw = {
+            "_id": "device-a",
+            "name": "Renamed without management evidence",
+            "type": "uap",
+            "model": self.device.device_type.model,
+            "serial": "synthetic",
+            "port_table": [],
+        }
+        client = SimpleNamespace(
+            get_sites=AsyncMock(return_value=[Site({"_id": "site-a", "name": "default"})]),
+            get_devices=AsyncMock(return_value=[UnifiDevice(raw)]),
+            logout=AsyncMock(),
+        )
+        with (
+            patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client),
+            patch.dict(UNIFI_MAP, {"uap": {"platform": self.device.platform.name, "role": self.role.name}}),
+        ):
+            source.load(host="controller.example", port=443, username="", password=None, verify_cert=True, timeout=1)
+        source.top_level = Snapshot.top_level
+        self.assertEqual(source.get("device", str(self.device.pk)).primary_ip4__host, previous.host)
+        Device.objects.filter(pk=self.device.pk).update(primary_ip4=current)
+        target = self.target()
+        job = UnifiDataSource()
+        job.source_adapter = source
+        job.target_adapter = target
+        job.execute_sync()
+
+        self.device.refresh_from_db()
+        self.assertEqual(self.device.name, "Renamed without management evidence")
+        self.assertEqual(self.device.primary_ip4_id, current.pk)
+        self.assertEqual(source.get("device", str(self.device.pk)).primary_ip4__host, current.host)
+        self.assertTrue(Interface.objects.filter(pk=self.interface.pk).exists())
+        self.assertFalse(source.diff_to(target, flags=job.diffsync_flags).has_diffs())
