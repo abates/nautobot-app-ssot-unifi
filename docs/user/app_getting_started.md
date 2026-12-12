@@ -154,4 +154,27 @@ Unresolved VLAN references, duplicate identities, and conflicting field claims p
 Held or omitted source VLANs retain existing destination inventory.
 
 Preview the complete SSoT diff with Dryrun before you apply changes.
-Configured subnets, DHCP pools, and default VLAN interpretation are separate network graph features.
+The same option imports configured IPv4 prefixes and explicit DHCP pools.
+The parser recognizes a protected untagged corporate LAN as VLAN 1 only when all source facts agree.
+
+
+## Import configured IPv4 prefixes and DHCP pools
+
+Sync VLANs also imports a network's reported IPv4 subnet as a native Prefix linked to its native VLAN.
+The ownership metadata type must support Prefix and IPAddressRange objects.
+A matching CIDR does not authorize adoption of an existing unbound Prefix.
+
+Address scope rules must cover the complete subnet in exactly one namespace.
+A missing interval or an interval assigned to another namespace holds the subnet.
+WAN networks do not create LAN prefixes or DHCP pools.
+The connector does not derive a subnet from a lease, negotiated link, or guessed gateway.
+
+An explicit enabled DHCP configuration creates an IPAddressRange from the reported start and stop addresses.
+Both endpoints must be IPv4 addresses inside the configured subnet, with the start at or before the stop.
+The range does not imply utilization or exclusive allocation.
+Range endpoint and name updates keep the native range UUID.
+
+The connector rechecks exact parent ownership and foreign field claims during each write.
+A prefix write cannot reparent a retained or foreign address range.
+Invalid, held, or omitted subnet and pool facts retain their last-known native records under the default job flags.
+Address-derived prefixes do not duplicate prefixes already represented by configured network bindings.

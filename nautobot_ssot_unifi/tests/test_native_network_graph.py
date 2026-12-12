@@ -4,10 +4,13 @@
 # pylint: disable=protected-access,duplicate-code
 
 from typing import Any
-from unittest.mock import patch
+import secrets
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 from uuid import uuid4
 
 from asgiref.sync import async_to_sync
+from aiounifi.models.site import Site
 from diffsync.enum import DiffSyncFlags
 from diffsync.exceptions import ObjectNotCreated
 from django.contrib.contenttypes.models import ContentType
@@ -15,6 +18,7 @@ from django.test import TestCase
 from nautobot.extras.models import MetadataType, ObjectMetadata
 from nautobot.ipam.models import VLAN, VLANGroup, Prefix, IPAddressRange
 
+from nautobot_ssot_unifi.jobs import UnifiDataSource
 from nautobot_ssot_unifi.ssot._bindings import _BindingSession
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapter, UnifiNautobotAdapter
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
@@ -96,12 +100,15 @@ class NativeNetworkGraphTests(TestCase):
         self.assertEqual(source.get_all("network_prefix"), [])
         self.assertEqual(source.get_all("ip_address_range"), [])
 
-    def sync(self, source):
+    def sync(self, source, strict=False):
         """Apply through native SSoT and return the target adapter."""
         target = UnifiNautobotAdapter(job=self.job)
         target.top_level = source.top_level
         target.load()
-        source.sync_to(target, flags=DiffSyncFlags.SKIP_UNMATCHED_DST)
+        flags = UnifiDataSource().diffsync_flags
+        if strict:
+            flags &= ~DiffSyncFlags.CONTINUE_ON_FAILURE
+        source.sync_to(target, flags=flags)
         return target
 
     def test_configured_subnet_and_pool_are_native_and_repeat_without_changes(self):
@@ -121,6 +128,37 @@ class NativeNetworkGraphTests(TestCase):
             (Prefix.objects.get(pk=original[0]).pk, IPAddressRange.objects.get(pk=original[1]).pk), original
         )
         self.assertEqual(ObjectMetadata.objects.filter(metadata_type__name="UniFi inventory ownership").count(), 3)
+
+    def test_protected_untagged_corporate_network_links_to_vlan_one(self):
+        self.sync(self.source([self.network(vlan=None, vlan_enabled=False, attr_no_delete=True)]))
+        self.assertTrue(Prefix.objects.filter(namespace=self.a, network="192.0.2.0", prefix_length=24).exists())
+        prefix = Prefix.objects.get(namespace=self.a, network="192.0.2.0", prefix_length=24)
+        self.assertEqual(prefix.vlan.vid, 1)
+        self.assertEqual(IPAddressRange.objects.get().parent_id, prefix.pk)
+
+    def test_ordinary_untagged_network_does_not_imply_vlan_one(self):
+        self.sync(self.source([self.network(vlan=None, vlan_enabled=False)]))
+        self.assertFalse(VLAN.objects.exists())
+        self.assertFalse(Prefix.objects.filter(namespace=self.a).exists())
+        self.assertFalse(IPAddressRange.objects.exists())
+
+    def test_collection_projects_configured_networks_before_native_sync(self):
+        self.job.controller = SimpleNamespace(name="contract-controller", external_integration=self.integration)
+        source = self.adapter()
+        client = SimpleNamespace(
+            get_sites=AsyncMock(return_value=[Site({"name": "default", "_id": "site-a"})]),
+            get_devices=AsyncMock(return_value=[]),
+            _get_vlan_configuration=AsyncMock(return_value=([self.network()], [])),
+            logout=AsyncMock(),
+        )
+        with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
+            source.load("controller.example", 443, "reader", secrets.token_hex(8), True, 1)
+        source.top_level = ("vlan", "network_prefix", "ip_address_range")
+        self.sync(source)
+        self.assertTrue(Prefix.objects.filter(namespace=self.a, network="192.0.2.0", prefix_length=24).exists())
+        prefix = Prefix.objects.get(namespace=self.a, network="192.0.2.0", prefix_length=24)
+        self.assertEqual(IPAddressRange.objects.get().parent_id, prefix.pk)
+        client.logout.assert_awaited_once()
 
     def test_existing_unbound_prefix_is_held_instead_of_implicitly_adopted(self):
         existing = Prefix.objects.create(namespace=self.a, prefix="192.0.2.0/24", type="network", status=self.status)
@@ -209,7 +247,7 @@ class NativeNetworkGraphTests(TestCase):
             parent=parent, start_host="192.0.2.10", end_host="192.0.2.100", status=self.status
         )
         with self.assertRaises(ObjectNotCreated):
-            self.sync(source)
+            self.sync(source, strict=True)
         pool.refresh_from_db()
         self.assertEqual(pool.parent_id, parent.pk)
         self.assertFalse(Prefix.objects.filter(namespace=self.a, prefix_length=24).exists())
@@ -222,7 +260,7 @@ class NativeNetworkGraphTests(TestCase):
         )
         with patch("nautobot_ssot_unifi.ssot._ipam._ranges_reparented_by", return_value=IPAddressRange.objects.none()):
             with self.assertRaises(ObjectNotCreated):
-                self.sync(source)
+                self.sync(source, strict=True)
         pool.refresh_from_db()
         self.assertEqual(pool.parent_id, parent.pk)
         self.assertFalse(Prefix.objects.filter(namespace=self.a, prefix_length=24).exists())

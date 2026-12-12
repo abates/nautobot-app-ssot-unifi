@@ -214,7 +214,13 @@ class _BindingSession:
 
         from nautobot.ipam.models import VLAN, Prefix, IPAddressRange
 
-        return {"device": Device, "interface": Interface, "vlan": VLAN, "prefix": Prefix, "ipaddressrange": IPAddressRange}[kind]
+        return {
+            "device": Device,
+            "interface": Interface,
+            "vlan": VLAN,
+            "prefix": Prefix,
+            "ipaddressrange": IPAddressRange,
+        }[kind]
 
     def targets(self, kind):
         return [

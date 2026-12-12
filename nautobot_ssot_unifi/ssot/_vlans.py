@@ -76,8 +76,24 @@ def _wan_without_vlan(row):
     return row.get("purpose") in ("wan", "wan2") and row.get("vlan") is None
 
 
+def _default_lan(row):
+    """Recognize the protected default corporate LAN, never a missing-key default."""
+    return (
+        row.get("purpose") == "corporate"
+        and row.get("attr_no_delete") is True
+        and row.get("vlan_enabled") is False
+        and row.get("vlan") is None
+    )
+
+
+def _vid(row):
+    return 1 if _default_lan(row) else row.get("vlan")
+
+
 def _non_vlan_network(row):
-    return _wan_without_vlan(row) or (row.get("vlan_enabled") is False and row.get("vlan") is None)
+    return _wan_without_vlan(row) or (
+        row.get("vlan_enabled") is False and row.get("vlan") is None and not _default_lan(row)
+    )
 
 
 def _networks(networks):
@@ -88,10 +104,10 @@ def _networks(networks):
     ids = Counter(row["_id"] for row in networks)
     candidates = [row for row in networks if not _non_vlan_network(row)]
     names = Counter(row.get("name") for row in candidates if isinstance(row.get("name"), str))
-    vids = Counter(row.get("vlan") for row in candidates if type(row.get("vlan")) is int)
+    vids = Counter(_vid(row) for row in candidates if type(_vid(row)) is int)
     rows, held = [], []
     for row in candidates:
-        vid = row.get("vlan")
+        vid = _vid(row)
         if (
             ids[row["_id"]] > 1
             or (isinstance(row.get("name"), str) and names[row["name"]] > 1)
@@ -102,7 +118,7 @@ def _networks(networks):
             type(vid) is not int
             or not 1 <= vid <= 4094
             or not _text(row.get("name"))
-            or row.get("vlan_enabled") is False
+            or (row.get("vlan_enabled") is False and not _default_lan(row))
         ):
             held.append((row["_id"], "invalid-vlan"))
         else:

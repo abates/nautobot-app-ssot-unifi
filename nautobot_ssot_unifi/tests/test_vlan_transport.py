@@ -14,9 +14,18 @@ class VlanTransportTests(IsolatedAsyncioTestCase):
 
     async def test_vlan_gets_suppress_payload_logs_and_project_only_inventory(self):
         marker = secrets.token_hex(16)
-        body = json.dumps(
-            {"data": [{"_id": "network-a", "name": "A", "vlan": 10, "purpose": "corporate", "passphrase": marker}]}
-        ).encode()
+        facts = {
+            "_id": "network-a",
+            "name": "A",
+            "vlan": 10,
+            "purpose": "corporate",
+            "attr_no_delete": True,
+            "ip_subnet": "192.0.2.1/24",
+            "dhcpd_enabled": True,
+            "dhcpd_start": "192.0.2.10",
+            "dhcpd_stop": "192.0.2.100",
+        }
+        body = json.dumps({"data": [{**facts, "passphrase": marker}]}).encode()
 
         class Response:  # pylint: disable=too-few-public-methods
             """Return synthetic configuration at the HTTP boundary."""
@@ -55,7 +64,7 @@ class VlanTransportTests(IsolatedAsyncioTestCase):
             urls = [call.args[1] for call in request.call_args_list]
             self.assertTrue(urls[0].endswith("/rest/networkconf"))
             self.assertTrue(urls[1].endswith("/rest/portconf"))
-            self.assertEqual(networks, [{"_id": "network-a", "name": "A", "vlan": 10, "purpose": "corporate"}])
+            self.assertEqual(networks, [facts])
             self.assertEqual(profiles, [{"_id": "network-a"}])
             self.assertNotIn(marker, repr((networks, profiles, captured.output)))
         finally:

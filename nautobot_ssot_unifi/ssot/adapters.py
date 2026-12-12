@@ -399,6 +399,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             if self.sync_vlans:
                 network_rows, profile_rows = await self.client._get_vlan_configuration()
                 networks = await self._load_vlans(site_id, network_rows)
+                await self._load_network_graph(site_id, network_rows, networks)
                 profiles = {}
                 for profile in profile_rows:
                     if not isinstance(profile.get("_id"), str) or not profile["_id"] or profile["_id"] in profiles:
