@@ -37,9 +37,7 @@ def _namespace_covers_subnet(resolver, subnet, namespace_id):
     if resolver.rules is None:
         return True
     first, stop = int(subnet.network_address), int(subnet.broadcast_address) + 1
-    events = defaultdict(Counter)
-    events[first]
-    events[stop]
+    events = defaultdict(Counter, {first: Counter(), stop: Counter()})
     for networks, rule_namespace_id, _name in resolver.rules:
         for network in networks:
             if network.version != subnet.version:
