@@ -6,11 +6,13 @@
 from unittest.mock import patch
 from uuid import UUID
 
+from django.apps import apps
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.test import TestCase
 from nautobot.dcim.models import Device, DeviceType, Interface, Location, LocationType, Manufacturer
+from nautobot.extras.management import populate_status_choices
 from nautobot.extras.models import ExternalIntegration, MetadataType, ObjectMetadata, Role, Status
 
 from nautobot_ssot_unifi.ssot._bindings import _BindingHold, _BindingIndex, _BindingSession, _interface_id
@@ -39,6 +41,7 @@ class BindingMetadataFixture:
         self.metadata_type.content_types.set(
             [ContentType.objects.get_for_model(Device), ContentType.objects.get_for_model(Interface)]
         )
+        populate_status_choices(apps, None)
         self.status = Status.objects.get(name="Active")
         manufacturer = Manufacturer.objects.create(name="Synthetic binding manufacturer")
         self.device_type = DeviceType.objects.create(manufacturer=manufacturer, model="Synthetic binding model")
