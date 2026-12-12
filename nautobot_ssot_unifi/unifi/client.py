@@ -1,6 +1,7 @@
 """The unifi client definition for SSoT."""
 
 from typing import Iterable, TYPE_CHECKING
+import logging
 
 import aiohttp
 
@@ -10,6 +11,14 @@ from aiounifi.models.configuration import Configuration as UnifiConfiguration
 if TYPE_CHECKING:
     from aiounifi.models.device import Device
     from aiounifi.models.site import Site
+
+
+def _drop_transport_debug(record):
+    """Suppress raw login, session-cookie, and response payload debug records."""
+    return record.levelno > logging.DEBUG
+
+
+logging.getLogger("aiounifi.interfaces.connectivity").addFilter(_drop_transport_debug)
 
 
 def require_login(method):
