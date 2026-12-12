@@ -235,6 +235,78 @@ class NativeNamespaceTests(TestCase):
         self.assertEqual(device.primary_ip4_id, old)
         self.assertIsNone(device.primary_ip6_id)
 
+    def _source_ipv4_with_existing_assignment(self):
+        """Report the prior assignment so this test isolates admission from retention."""
+        source = self.source()
+        desired = source.get_all("device")[0]
+        desired.primary_ip6__host = None
+        desired.primary_ip6__parent__namespace__name = None
+        for kind, field, value in (
+            ("ip_address_to_interface", "ip_address__host", "2001:db8::10"),
+            ("ip_address", "host", "2001:db8::10"),
+            ("prefix", "network", "2001:db8::"),
+        ):
+            for model in list(source.get_all(kind)):
+                if getattr(model, field) == value:
+                    source.remove(model)
+        source.add(source.prefix(namespace__name=self.a.name, network="203.0.113.0", prefix_length=24))
+        source.add(
+            source.ip_address(
+                parent__namespace__name=self.a.name,
+                host="203.0.113.1",
+                mask_length=24,
+                parent__network="203.0.113.0",
+                parent__prefix_length=24,
+            )
+        )
+        source.add(
+            source.ip_address_to_interface(
+                ip_address__parent__namespace__name=self.a.name,
+                ip_address__host="203.0.113.1",
+                **{
+                    f"interface__{key}": value
+                    for key, value in source.get_all("interface")[0].get_identifiers().items()
+                },
+            )
+        )
+        return source
+
+    def _assert_normal_sync_preserves_foreign_endpoint(self, endpoint, flags):
+        """Exercise admission before assignment creation, without mocking native writes."""
+        device, interface = self.fixture()
+        address = self.address(self.a, "192.0.2.0/24", "192.0.2.10/24")
+        foreign = address if endpoint == "address" else interface
+        foreign.tags.remove(self.tag)
+        before = type(foreign).objects.values().get(pk=foreign.pk)
+        assignments = set(IPAddressToInterface.objects.values_list("pk", flat=True))
+        primaries = (device.primary_ip4_id, device.primary_ip6_id)
+        source = self._source_ipv4_with_existing_assignment()
+        failure = None
+        try:
+            self.sync(source, flags=flags)
+        except (ObjectNotCreated, ObjectNotUpdated, ValidationError) as error:
+            failure = error
+        foreign.refresh_from_db()
+        device.refresh_from_db()
+        self.assertFalse(foreign.tags.filter(name=UNIFI_SSOT_TAG).exists())
+        self.assertEqual(before, type(foreign).objects.values().get(pk=foreign.pk))
+        self.assertEqual(assignments, set(IPAddressToInterface.objects.values_list("pk", flat=True)))
+        self.assertEqual(primaries, (device.primary_ip4_id, device.primary_ip6_id))
+        self.assertFalse(IPAddressToInterface.objects.filter(ip_address=address, interface=interface).exists())
+        self.assertIsNotNone(failure, "Native sync must report the ownership rejection")
+
+    def test_normal_sync_does_not_adopt_or_assign_foreign_address(self):
+        self._assert_normal_sync_preserves_foreign_endpoint("address", DiffSyncFlags.NONE)
+
+    def test_normal_sync_does_not_adopt_or_assign_foreign_interface(self):
+        self._assert_normal_sync_preserves_foreign_endpoint("interface", DiffSyncFlags.NONE)
+
+    def test_continued_sync_does_not_adopt_or_assign_foreign_address(self):
+        self._assert_normal_sync_preserves_foreign_endpoint("address", DiffSyncFlags.CONTINUE_ON_FAILURE)
+
+    def test_continued_sync_does_not_adopt_or_assign_foreign_interface(self):
+        self._assert_normal_sync_preserves_foreign_endpoint("interface", DiffSyncFlags.CONTINUE_ON_FAILURE)
+
     def test_deferred_primary_rejects_foreign_address_even_if_already_assigned(self):
         device, interface = self.fixture()
         old_primary = device.primary_ip4_id
