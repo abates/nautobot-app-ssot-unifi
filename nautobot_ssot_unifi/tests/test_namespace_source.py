@@ -2,12 +2,11 @@
 
 import logging
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
 
 from aiounifi.models.device import Device
-from aiounifi.models.site import Site
 
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapter
+from nautobot_ssot_unifi.tests.source_fixtures import load_devices
 
 
 def load_source(namespace=None, address_scope_resolver=None, **tables):
@@ -21,9 +20,6 @@ def load_source(namespace=None, address_scope_resolver=None, **tables):
         "port_table": [],
         **tables,
     }
-    raw["port_table"] = [
-        {"port_idx": index, **port} for index, port in enumerate(tables.get("ethernet_table", []), start=1)
-    ]
     adapter = UnifiAdapter(
         job=SimpleNamespace(
             controller=SimpleNamespace(name="Controller"),
@@ -36,10 +32,5 @@ def load_source(namespace=None, address_scope_resolver=None, **tables):
         namespace_name=namespace or "Global",
         address_scope_resolver=address_scope_resolver,
     )
-    client = SimpleNamespace(
-        get_sites=AsyncMock(return_value=[Site({"name": "default"})]),
-        get_devices=AsyncMock(return_value=[Device(raw)]),
-    )
-    with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
-        adapter.load(host="controller.example", port=443, username="", password=None, verify_cert=True, timeout=1)
+    load_devices(adapter, [Device(raw)])
     return adapter
