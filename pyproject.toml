@@ -13,10 +13,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.8",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
 ]
 packages = [
     { include = "nautobot_ssot_unifi" },
@@ -29,8 +26,8 @@ include = [
 [tool.poetry.dependencies]
 python = ">=3.12,<3.13"
 # Used for local development
-nautobot = "^2.3.0"
-nautobot-ssot = "^3.3.0"
+nautobot = ">=3.2.4,<4.0.0"
+nautobot-ssot = ">=4.6.1,<5.0.0"
 napalm-unifi = "*"
 aiounifi = "*"
 
@@ -42,9 +39,9 @@ django-debug-toolbar = "*"
 flake8 = "*"
 invoke = "*"
 ipython = "*"
-pylint = "*"
-pylint-django = "*"
-pylint-nautobot = "*"
+pylint = ">=4.0,<5.0"
+pylint-django = ">=2.7,<3.0"
+pylint-nautobot = ">=1.0,<2.0"
 ruff = "*"
 yamllint = "*"
 toml = "*"
@@ -118,12 +115,12 @@ notes = """,
 
 [tool.pylint-nautobot]
 supported_nautobot_versions = [
-    "2.0.0"
+    "3.2.4"
 ]
 
 [tool.ruff]
 line-length = 120
-target-version = "py38"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = [
