@@ -41,7 +41,5 @@ def load_source(namespace=None, address_scope_resolver=None, **tables):
         get_devices=AsyncMock(return_value=[Device(raw)]),
     )
     with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
-        adapter.load(
-            host="controller.example", port=443, username="synthetic", password="synthetic", verify_cert=True, timeout=1
-        )
+        adapter.load(host="controller.example", port=443, username="", password=None, verify_cert=True, timeout=1)
     return adapter

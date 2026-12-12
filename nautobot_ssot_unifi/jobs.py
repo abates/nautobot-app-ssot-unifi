@@ -26,7 +26,7 @@ from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
 name = "Unifi SSoT"  # pylint: disable=invalid-name
 
 
-class _AddressScopesVar(JSONVar):
+class _AddressScopesVar(JSONVar):  # pylint: disable=too-few-public-methods
     """Preserve native empty JSON lists instead of treating them as omitted."""
 
     def as_field(self):
