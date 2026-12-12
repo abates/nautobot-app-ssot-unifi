@@ -45,11 +45,13 @@ class NativeBindingMetadataTests(TestCase):
         )
 
     def device_record(self, name):
+        """Create a synthetic native device for one transaction."""
         return Device.objects.create(
             name=name, device_type=self.device_type, role=self.role, location=self.location, status=self.status
         )
 
     def bind(self, target, source_id, integration=INTEGRATION):
+        """Attach an exact source identity to a native inventory object."""
         metadata = ObjectMetadata(metadata_type=self.metadata_type, assigned_object=target, scoped_fields=[])
         metadata.value = {
             "schema_version": 1,
