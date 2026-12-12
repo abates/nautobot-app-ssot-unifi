@@ -7,7 +7,7 @@ Here you will find detailed instructions on how to **install** and **configure**
 
 ## Prerequisites
 
-- The app is compatible with Nautobot 2.0.0 and higher.
+- Use Python 3.12, Nautobot 3.2.4 or later in the 3.x series, and SSoT 4.6.1 or later in the 4.x series.
 - Databases supported: PostgreSQL, MySQL
 
 !!! note

@@ -1,0 +1,2 @@
+Added persistent Ethernet and radio interfaces with source names and explicit port aliases.
+Preserved port attributes from verified aliases and rejected conflicting interface identities.

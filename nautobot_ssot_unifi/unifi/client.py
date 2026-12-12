@@ -6,9 +6,9 @@ import aiohttp
 
 from aiounifi.controller import Controller as UnifiController
 from aiounifi.models.configuration import Configuration as UnifiConfiguration
+from aiounifi.models.device import Device, DeviceListRequest
 
 if TYPE_CHECKING:
-    from aiounifi.models.device import Device
     from aiounifi.models.site import Site
 
 
@@ -38,7 +38,7 @@ class Client:
 
     def __init__(
         self, host: str, username: str, password, port=443, verify_cert=True, timeout=30
-    ):  # pylint:disable=too-many-arguments
+    ):  # pylint:disable=too-many-arguments,too-many-positional-arguments
         """Create a new Unfi API client.
 
         Args:
@@ -96,5 +96,6 @@ class Client:
     @require_login
     async def get_devices(self) -> Iterable["Device"]:
         """Get an iterable of devices for the current site."""
-        await self.api.devices.update()
-        return self.api.devices.values()
+        # The event cache retains devices that are absent from later responses.
+        response = await self.api.request(DeviceListRequest.create())
+        return [Device(raw) for raw in response["data"]]
