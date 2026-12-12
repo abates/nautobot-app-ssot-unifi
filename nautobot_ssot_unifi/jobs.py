@@ -21,6 +21,7 @@ from nautobot_ssot.jobs.base import DataSource
 
 from nautobot_ssot_unifi.ssot import adapters
 from nautobot_ssot_unifi.ssot._held import _publish_held
+from nautobot_ssot_unifi.ssot._vlans import _group_bindings
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
 
 name = "Unifi SSoT"  # pylint: disable=invalid-name
@@ -65,6 +66,12 @@ class UnifiDataSource(DataSource, Job):
     address_scopes = _AddressScopesVar(
         description="Optional address rules: each has prefixes (canonical CIDRs) and namespace_id (existing UUID). "
         "Null uses Namespace; an empty list admits no IPs. Rules have no fallback.",
+        required=False,
+    )
+
+    sync_vlans = BooleanVar(description="Import site-scoped VLANs and effective interface membership.", default=False)
+    vlan_groups = JSONVar(
+        description="Optional entries with site_id and existing vlan_group_id UUID; one group per source site.",
         required=False,
     )
 
@@ -155,12 +162,19 @@ class UnifiDataSource(DataSource, Job):
         *args,
         namespace=None,
         address_scopes=None,
+        sync_vlans=False,
+        vlan_groups=None,
         **kwargs,
     ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
         self.controller = controller
+        if not isinstance(sync_vlans, bool):
+            raise ValidationError({"sync_vlans": "Must be a boolean."})
+        self.sync_vlans = sync_vlans
+        self.vlan_groups = vlan_groups
+        self._unifi_vlan_groups = _group_bindings(vlan_groups) if sync_vlans else {}
         self.namespace = namespace if namespace is not None else Namespace.objects.get(name="Global")
         self.address_scope_resolver = AddressScopeResolver(address_scopes, self.namespace.name)
         self.default_location = default_location or controller.location

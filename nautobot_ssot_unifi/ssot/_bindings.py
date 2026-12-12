@@ -9,8 +9,9 @@ _OWNERSHIP_TYPE = "UniFi inventory ownership"
 _CLAIM_PATHS = {
     "device": frozenset({"software_version"}),
     "interface": frozenset({"mode", "untagged_vlan", "tagged_vlans"}),
+    "vlan": frozenset({"name", "vid", "vlan_group", "status"}),
 }
-_APP_LABELS = {"device": "dcim", "interface": "dcim"}
+_APP_LABELS = {"device": "dcim", "interface": "dcim", "vlan": "ipam"}
 
 
 def _text(value):
@@ -187,6 +188,8 @@ class _BindingSession:
         self._seen = set()
         self._missing_os = set()
         self.retained_primaries = {}
+        self.retained_membership = {}
+        self.membership_fields = {}
 
     def observe_interfaces(self, site_id, device_id, source_ids):
         """Hold OS-only substitutions when an old OS identity is also omitted."""
@@ -207,7 +210,9 @@ class _BindingSession:
     def _model(kind):
         from nautobot.dcim.models import Device, Interface
 
-        return {"device": Device, "interface": Interface}[kind]
+        from nautobot.ipam.models import VLAN
+
+        return {"device": Device, "interface": Interface, "vlan": VLAN}[kind]
 
     def targets(self, kind):
         return [
