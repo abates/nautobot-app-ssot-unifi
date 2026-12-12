@@ -115,7 +115,7 @@ class UnifiDataSource(DataSource, Job):
 
     def run(
         self, dryrun, debug, controller, default_location, location_type, *args, **kwargs
-    ):  # pylint: disable=arguments-differ,too-many-arguments,attribute-defined-outside-init
+    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
