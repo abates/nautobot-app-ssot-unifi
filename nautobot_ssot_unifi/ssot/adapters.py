@@ -70,6 +70,17 @@ class UnifiAdapterMixin:
             self.top_level = ("vlan", "network_prefix", "ip_address_range") + self.top_level
 
 
+    def _configure_client_ips(self, job):
+        """Register assignment models only for the approved explicit option."""
+        self.sync_client_ips = getattr(job, "sync_client_ips", False) is True
+        if self.sync_client_ips:
+            from nautobot_ssot_unifi.ssot._client_ips import _PhysicalClientIPModel, _VirtualClientIPModel
+
+            self.client_ip = _PhysicalClientIPModel
+            self.vm_client_ip = _VirtualClientIPModel
+            self.top_level = self.top_level + ("client_ip", "vm_client_ip")
+
+
 class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
     """Adapter to connect to Nautobot."""
 
@@ -80,8 +91,14 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
         super().__init__(*args, job=job, sync=sync, **kwargs)
         self._primary_ips = []
         self._configure_vlans(job)
+        self._configure_client_ips(job)
 
     def _load_objects(self, diffsync_model):
+        if diffsync_model._modelname in {"client_ip", "vm_client_ip"}:
+            for (kind, target), (_, current, _) in self.job._unifi_client_ip_plans.items():
+                if kind == diffsync_model._model._meta.model_name:
+                    self.add(diffsync_model(id=target, pk=target, address=current))
+            return
         if diffsync_model._modelname == "prefix" and self.sync_vlans:
             for obj in diffsync_model._get_queryset().exclude(pk__in=self.job._unifi_bindings.targets("prefix")):
                 self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
@@ -175,19 +192,53 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         self._held = []
         self.debug = kwargs.get("debug", False)
         self._configure_vlans(job)
+        self._configure_client_ips(job)
         self.namespace_name = namespace_name
         self.address_scope_resolver = address_scope_resolver or AddressScopeResolver(None, namespace_name)
         self._network_prefix_keys = set()
+        self._client_ip_candidates = []
+        self.job._unifi_client_ip_plans = {}
 
     @sync_to_async
     def _prepare_bindings(self):
         self.job._unifi_bindings = _BindingSession(self.job.controller.external_integration.pk)
+        if self.sync_client_ips:
+            from nautobot_ssot_unifi.ssot._client_ips import _prerequisites
+
+            _prerequisites()
         if self.sync_vlans:
             self._network_prefix_keys.update(
                 (obj.namespace.name, str(obj.network), obj.prefix_length)
                 for obj in Prefix.objects.filter(pk__in=self.job._unifi_bindings.targets("prefix")).select_related(
                     "namespace"
                 )
+            )
+
+    def _collect_client_ip(self, kind, target, row, document, networks):
+        """Collect address evidence after the client observation resolves its endpoint."""
+        from uuid import UUID
+        from nautobot_ssot_unifi.ssot._client_ips import _facts
+        from nautobot_ssot_unifi.ssot._clients import _ClientHold, _instant
+
+        network = document["network"]
+        network_id = network["source_network_id"]
+        try:
+            desired = _facts(self.address_scope_resolver, row, networks[network_id])
+        except _ClientHold as error:
+            self._held.append({"kind": "client-ip", "source_id": str(target), "reason": error.reason})
+            return
+        if desired is not None:
+            proof = {
+                "kind": kind,
+                "integration_id": document["integration_id"],
+                "site_id": document["site_id"],
+                "client_mac": document["mac"],
+                "network_id": network_id,
+                "vlan_id": UUID(network["vlan_id"]),
+                "seen": _instant(document["last_seen_at"]),
+            }
+            self._client_ip_candidates.append(
+                (proof, target, desired, self.address_scope_resolver.resolve(desired["host"]))
             )
 
     @sync_to_async
