@@ -26,7 +26,6 @@ def require_login(method):
     async def wrapper(self, *args, **kwargs):
         if not self.logged_in:
             await self.api.login()
-            await self.api.clients.update()
             self.logged_in = True
         return await method(self, *args, **kwargs)
 
@@ -38,7 +37,7 @@ class Client:
 
     def __init__(
         self, host: str, username: str, password, port=443, verify_cert=True, timeout=30
-    ):  # pylint:disable=too-many-arguments
+    ):  # pylint:disable=too-many-arguments,too-many-positional-arguments
         """Create a new Unfi API client.
 
         Args:
