@@ -230,7 +230,8 @@ class DeviceModel(ActiveStatusMixin, _BoundModelMixin, NautobotModel):
         return primary_attrs
 
     def _defer_primary_attrs(self, adapter, attrs):
-        if not attrs:
+        session = getattr(adapter.job, "_unifi_bindings", None)
+        if not attrs or (session is not None and self.id in session.retained_primaries):
             return
         info = {"device": self.get_identifiers()}
         for family in ("primary_ip4", "primary_ip6"):
