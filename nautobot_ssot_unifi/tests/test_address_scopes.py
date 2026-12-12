@@ -125,7 +125,13 @@ class AddressScopeTests(TestCase):
         )
         self.assertEqual(len(source.get_all("ip_address")), 1)
         self.assertEqual(source.get_all("ip_address")[0].mask_length, 24)
-        self.assertEqual([link.interface__label for link in source.get_all("ip_address_to_interface")], ["eth0"])
+        self.assertEqual(
+            [
+                source.get("interface", str(link.interface__id)).label
+                for link in source.get_all("ip_address_to_interface")
+            ],
+            ["eth0"],
+        )
         source = load_source(address_scope_resolver=self.resolver([]), ethernet_table=[{"name": "eth0"}])
         self.assertEqual(len(source.get_all("interface")), 1)
         self.assertEqual(source.get_all("ip_address"), [])
