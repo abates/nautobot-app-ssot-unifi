@@ -1,5 +1,8 @@
 """VLAN opt-ins validate before collection and preserve the disabled path."""
 
+# Repeated synthetic fixture parameters keep each regression independent.
+# pylint: disable=duplicate-code
+
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch

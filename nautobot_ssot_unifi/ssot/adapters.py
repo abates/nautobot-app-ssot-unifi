@@ -22,7 +22,14 @@ from nautobot_ssot_unifi.ssot.interfaces import _interface_records
 from nautobot_ssot_unifi.ssot._bindings import _BindingHold, _BindingSession, _interface_id, _management_id
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
 from nautobot_ssot_unifi.ssot._ownership import _claim_available
-from nautobot_ssot_unifi.ssot._vlans import _included_sites, _networks, _membership_fields, _VlanHold, _wan_without_vlan
+from nautobot_ssot_unifi.ssot._vlans import (
+    _included_sites,
+    _networks,
+    _membership_fields,
+    _VlanHold,
+    _wan_without_vlan,
+    _site_scopes,
+)
 
 from nautobot_ssot_unifi.unifi import Client
 
@@ -81,7 +88,8 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
                 if retained is not None and diffsync_model._modelname == "interface":
                     target = self.get("interface", str(obj.pk))
                     authoritative = self.job._unifi_bindings.membership_fields.get(obj.pk, frozenset())
-                    for field in models.VlanInterfaceModel._attributes[len(models.InterfaceModel._attributes) :]:
+                    base_field_count = len(models.InterfaceModel._attributes)
+                    for field in models.VlanInterfaceModel._attributes[base_field_count:]:
                         if field in authoritative or (field == "unifi_ownership" and authoritative):
                             continue
                         setattr(retained, field, getattr(target, field))
@@ -282,13 +290,17 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         self.job.logger.info(*args, **kwargs)
 
     def _create_interface(self, device, interface_name, interface_type, port_id, target_id):
-        return self.interface(
+        interface = self.interface(
             id=target_id,
             **{f"device__{key}": value for key, value in device.get_identifiers().items()},
             label=interface_name,
             type=interface_type,
             unifi_port_id=port_id,
         )
+        if self.sync_vlans:
+            interface.unifi_ownership = dict(self.job._unifi_bindings.documents[("interface", target_id)])
+            self.job._unifi_bindings.retained_membership[target_id] = interface
+        return interface
 
     async def _assign_ip(self, ip: str, netmask: str, interface: str) -> IPNetwork:
         ip_address = IPNetwork(f"{ip}/{netmask}")
@@ -348,10 +360,23 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 controller__name=self.controller_name,
             )
         )
-        for site in await self.client.get_sites():
-            site_id = site.site_id
+        sites = list(await self.client.get_sites())
+        scopes = {site.site_id: site.site_id for site in sites}
+        if self.sync_vlans:
+            scopes = _site_scopes(sites, self.job._unifi_bindings.site_ids() | set(self.job._unifi_vlan_groups))
+            _included_sites(self.job._unifi_vlan_groups, list(scopes.values()))
+        for site in sites:
+            site_id = scopes[site.site_id]
             site_name = site.name
             self.client.current_site = site_name
+            if self.sync_vlans:
+                network_rows, profile_rows = await self.client._get_vlan_configuration()
+                networks = await self._load_vlans(site_id, network_rows)
+                profiles = {}
+                for profile in profile_rows:
+                    if not isinstance(profile.get("_id"), str) or not profile["_id"] or profile["_id"] in profiles:
+                        raise ValueError("Invalid UniFi port-profile configuration channel.")
+                    profiles[profile["_id"]] = profile
             location_type__name = self.default_location_type
             if site_name == "default":
                 site_name = self.default_location_name
@@ -431,6 +456,25 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                         port["port_idx"],
                         target_id,
                     )
+                    if self.sync_vlans:
+                        rows = [
+                            row
+                            for row in unifi_device.raw.get("port_table", [])
+                            if isinstance(row, dict)
+                            and (
+                                (port["port_idx"] is not None and row.get("port_idx") == port["port_idx"])
+                                or (port["port_idx"] is None and row.get("ifname") == port["ifname"])
+                            )
+                        ]
+                        await self._load_membership(
+                            interface,
+                            site_id,
+                            source_id,
+                            rows[0] if len(rows) == 1 else {},
+                            profiles,
+                            unifi_device.raw.get("port_overrides", []),
+                            networks,
+                        )
                     if port.get("ip") and port.get("netmask"):
                         await self._assign_ip(port["ip"], port["netmask"], interface)
                     else:
