@@ -7,6 +7,7 @@ import aiohttp
 
 from aiounifi.controller import Controller as UnifiController
 from aiounifi.models.configuration import Configuration as UnifiConfiguration
+from aiounifi.models.api import ApiRequest
 
 if TYPE_CHECKING:
     from aiounifi.models.device import Device
@@ -107,3 +108,28 @@ class Client:
         """Get an iterable of devices for the current site."""
         await self.api.devices.update()
         return self.api.devices.values()
+
+    @require_login
+    async def _get_vlan_configuration(self):
+        """GET only; discard unrelated/credential-bearing configuration fields."""
+        projections = []
+        for path, fields in (
+            ("/rest/networkconf", {"_id", "name", "purpose", "vlan", "vlan_enabled"}),
+            (
+                "/rest/portconf",
+                {
+                    "_id",
+                    "native_networkconf_id",
+                    "tagged_vlan_mgmt",
+                    "excluded_networkconf_ids",
+                    "forward",
+                    "tagged_networkconf_ids",
+                },
+            ),
+        ):
+            response = await self.api.request(ApiRequest(method="get", path=path))
+            rows = response.get("data")
+            if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+                raise ValueError("Invalid UniFi VLAN configuration channel.")
+            projections.append([{key: row[key] for key in fields if key in row} for row in rows])
+        return tuple(projections)

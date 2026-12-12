@@ -78,3 +78,44 @@ Deferred primary selection requires a device and address with the UniFi ownershi
 
 Changing address rules does not move existing inventory between namespaces.
 Review existing inventory before you change its destination namespace.
+
+## Import VLAN inventory and interface membership
+
+Enable **Sync VLANs** (`sync_vlans`) to import explicit VLAN inventory and effective interface membership.
+The option defaults to false.
+The connector reads configuration with GET requests; it does not configure UniFi.
+
+Supply **VLAN groups** (`vlan_groups`) with one existing VLANGroup for every included source site.
+Use exact source site IDs.
+Do not reuse one VLANGroup across sites.
+This example uses a synthetic site ID and VLANGroup UUID:
+
+```json
+[
+  {
+    "site_id": "synthetic-site-a",
+    "vlan_group_id": "00000000-0000-4000-8000-000000000004"
+  }
+]
+```
+
+Bindings must match the complete discovered site list before inventory synchronization starts.
+VLAN identity uses the integration, site, and source network ID.
+A name or VID match does not authorize adoption.
+The ownership metadata type must support VLAN objects as well as devices and interfaces.
+
+The connector resolves effective port configuration from its profile, port values, and explicit overrides.
+It applies independently verified fields and retains missing peer fields.
+An omitted native VLAN does not clear the existing native VLAN.
+An omitted tagged policy does not clear the existing tagged policy.
+A native-only update requires an existing nonblank interface mode.
+Incomplete evidence does not invent an access or trunk policy.
+
+Agreeing explicit allow-all policies can establish tagged-all mode without an exclusion array.
+An explicit empty native reference clears the native VLAN when the remaining policy is valid.
+An explicit complete access policy clears tagged membership.
+Unresolved VLAN references, duplicate identities, and conflicting field claims produce held items.
+Held or omitted source VLANs retain existing destination inventory.
+
+Preview the complete SSoT diff with Dryrun before you apply changes.
+Configured subnets, DHCP pools, and default VLAN interpretation are separate network graph features.
