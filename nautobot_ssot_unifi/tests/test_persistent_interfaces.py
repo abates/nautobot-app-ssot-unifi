@@ -7,7 +7,7 @@ from unittest import TestCase
 from aiounifi.models.device import Device
 
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapter
-from nautobot_ssot_unifi.tests.source_fixtures import load_devices
+from nautobot_ssot_unifi.tests.source_fixtures import load_devices, synthetic_device
 
 
 class PersistentInterfaceTests(TestCase):
@@ -15,14 +15,7 @@ class PersistentInterfaceTests(TestCase):
 
     def load(self, **tables):
         """Load one synthetic device with the specified interface tables."""
-        raw = {
-            "name": "test-device",
-            "model": "TEST",
-            "type": "uap",
-            "serial": "synthetic",
-            "config_network": {"type": "dhcp"},
-            **tables,
-        }
+        raw = synthetic_device(**tables)
         adapter = UnifiAdapter(
             job=SimpleNamespace(
                 controller=SimpleNamespace(name="Controller"), hardware_models={}, logger=logging.getLogger(__name__)

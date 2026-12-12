@@ -20,10 +20,20 @@ INTEGRATION = "00000000-0000-0000-0000-000000000001"
 OTHER_INTEGRATION = "00000000-0000-0000-0000-000000000002"
 
 
-class NativeBindingMetadataTests(TestCase):
-    """Verify real metadata without importing another feature's fixtures."""
+class BindingMetadataFixture:
+    """Build synthetic native inventory for binding tests."""
 
-    def setUp(self):
+    integration: ExternalIntegration
+    metadata_type: MetadataType
+    status: Status
+    device_type: DeviceType
+    role: Role
+    location: Location
+    device: Device
+    interface: Interface
+
+    def prepare_binding_fixture(self):
+        """Create synthetic metadata and inventory for one test transaction."""
         self.integration = ExternalIntegration.objects.create(id=INTEGRATION, name="Synthetic binding integration")
         self.metadata_type = MetadataType.objects.create(name="UniFi inventory ownership", data_type="json")
         self.metadata_type.content_types.set(
@@ -62,6 +72,13 @@ class NativeBindingMetadataTests(TestCase):
         }
         metadata.validated_save()
         return metadata
+
+
+class NativeBindingMetadataTests(BindingMetadataFixture, TestCase):
+    """Verify real metadata in rolled-back transactions."""
+
+    def setUp(self):
+        self.prepare_binding_fixture()
 
     def test_native_renames_preserve_source_resolution(self):
         self.bind(self.device, "device-a")

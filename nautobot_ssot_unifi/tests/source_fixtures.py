@@ -34,3 +34,15 @@ def load_devices(adapter, devices):
             verify_cert=True,
             timeout=1,
         )
+
+
+def synthetic_device(**fields):
+    """Build a source record with synthetic identity and DHCP addressing."""
+    return {
+        "name": "test-device",
+        "model": "TEST",
+        "type": "uap",
+        "serial": "synthetic",
+        "config_network": {"type": "dhcp"},
+        **fields,
+    }
