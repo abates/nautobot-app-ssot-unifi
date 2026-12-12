@@ -1,6 +1,6 @@
 """Client IPv4 candidates require complete namespace and source network evidence."""
 
-from ipaddress import ip_network
+from ipaddress import IPv4Address, ip_network
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -46,7 +46,7 @@ class ClientIPFactTests(TestCase):
             "192.0.2.255",
             "192.0.2.1",
             "198.51.100.10",
-            "0.0.0.0",
+            str(IPv4Address(0)),
             "127.0.0.1",
             "169.254.1.1",
             "224.0.0.1",

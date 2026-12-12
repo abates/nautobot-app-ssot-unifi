@@ -7,6 +7,13 @@ from django.core.exceptions import ValidationError
 from nautobot_ssot_unifi.jobs import UnifiDataSource
 
 
+def _run_client_ip_job(**options):
+    """Run option validation with fixed synthetic arguments and no source controller."""
+    arguments = {"dryrun": True, "debug": False, "controller": None, "default_location": None, "location_type": None}
+    arguments.update(options)
+    return UnifiDataSource().run(**arguments)
+
+
 class ClientIPJobTests(TestCase):
     """Reject unavailable prerequisites before constructing a source client."""
 
@@ -15,26 +22,11 @@ class ClientIPJobTests(TestCase):
             "nautobot_ssot_unifi.ssot.adapters.Client", side_effect=AssertionError("No source connection permitted")
         ):
             with self.assertRaises(ValidationError) as error:
-                UnifiDataSource().run(
-                    dryrun=True,
-                    debug=False,
-                    controller=None,
-                    default_location=None,
-                    location_type=None,
-                    sync_client_ips=True,
-                    sync_vlans=True,
-                )
+                _run_client_ip_job(sync_client_ips=True, sync_vlans=True)
         self.assertEqual(error.exception.message_dict, {"sync_client_ips": ["Requires sync_clients and sync_vlans."]})
 
     def test_non_boolean_option_fails_before_collection(self):
         for value in (None, 0, 1, "false", "true", []):
             with self.subTest(value=value), self.assertRaises(ValidationError) as error:
-                UnifiDataSource().run(
-                    dryrun=True,
-                    debug=False,
-                    controller=None,
-                    default_location=None,
-                    location_type=None,
-                    sync_client_ips=value,
-                )
+                _run_client_ip_job(sync_client_ips=value)
             self.assertEqual(error.exception.message_dict, {"sync_client_ips": ["Must be a boolean."]})

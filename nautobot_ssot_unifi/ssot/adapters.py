@@ -440,6 +440,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         for network in _networks(network_rows)[0]:
             if networks.get(network["source_id"]) is not None:
                 vids[network["source_id"]] = network["vid"]
+        source_networks = {row["_id"]: row for row in network_rows} if self.sync_client_ips else {}
         if any(not isinstance(row.get("mac"), str) or not _CLIENT_MAC.fullmatch(row["mac"]) for row in rows):
             # An unidentifiable row cannot establish that an earlier client disappeared.
             raise ValueError("Invalid UniFi client channel.")
@@ -476,6 +477,8 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 self.job._unifi_client_proofs[target] = {"site_id": site_id, "kind": kind}
                 self.job._unifi_client_retire[(site_id, mac)] = (kind, target, document)
                 self.add(self._client_model(kind)(id=target, client_observations=document))
+                if self.sync_client_ips:
+                    self._collect_client_ip(kind, target, row, document, source_networks)
             except _ClientHold as error:
                 self._client_entries.append(
                     _client_entry(
@@ -486,6 +489,10 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
     @sync_to_async
     def _finalize_clients(self):
         """Flip presence for omitted clients and publish the integration's unresolved record."""
+        if self.sync_client_ips:
+            from nautobot_ssot_unifi.ssot._client_ips import _project
+
+            _project(self)
         session = self.job._unifi_bindings
         integration_id = session.integration_id
         collected = self._client_reported
@@ -764,7 +771,11 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                         )
 
             if self.sync_clients:
-                client_rows = await self.client._get_client_configuration()
+                client_rows = (
+                    await self.client._get_client_configuration(include_ip=True)
+                    if self.sync_client_ips
+                    else await self.client._get_client_configuration()
+                )
                 await self._load_clients(
                     site_id,
                     client_rows,

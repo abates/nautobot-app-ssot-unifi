@@ -73,11 +73,6 @@ class UnifiDataSource(DataSource, Job):
         description="Import site-scoped VLANs, configured IPv4 subnets, DHCP pools, and verified interface membership.",
         default=False,
     )
-    sync_client_ips = BooleanVar(
-        description="Import observed IPv4 addresses on matched client interfaces. Requires sync_clients, "
-        "sync_vlans, and the UniFi client IP assignments MetadataType.",
-        default=False,
-    )
     vlan_groups = JSONVar(
         description="Optional entries with site_id and existing vlan_group_id UUID; one group per source site.",
         required=False,
@@ -86,6 +81,12 @@ class UnifiDataSource(DataSource, Job):
     sync_clients = BooleanVar(
         description="Import last-known client network and switch-port/AP attachment observations. Requires sync_vlans "
         "and the UniFi client observation schema.",
+        default=False,
+    )
+
+    sync_client_ips = BooleanVar(
+        description="Import observed IPv4 addresses on matched client interfaces. Requires sync_clients, "
+        "sync_vlans, and the UniFi client IP assignments MetadataType.",
         default=False,
     )
 

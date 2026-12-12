@@ -7,16 +7,17 @@ from unittest.mock import patch
 # pylint: disable=protected-access
 
 from asgiref.sync import async_to_sync
-from diffsync.exceptions import ObjectNotUpdated
+from structlog.testing import capture_logs
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from nautobot.dcim.models import Interface
 from nautobot.extras.models import MetadataType, ObjectMetadata, Status
-from nautobot.ipam.models import IPAddress, IPAddressToInterface, Namespace, Prefix
+from nautobot.ipam.models import IPAddress, IPAddressRange, IPAddressToInterface, Namespace, Prefix
 from nautobot.virtualization.models import VMInterface
 
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapter, UnifiNautobotAdapter
+from nautobot_ssot_unifi.jobs import UnifiDataSource
 from nautobot_ssot_unifi.tests import test_native_clients as clients
 
 OWNERSHIP = "UniFi client IP assignments"
@@ -29,8 +30,8 @@ class NativeClientIPTests(TestCase):
 
     bind = clients.NativeClientTests.bind
     address = clients.NativeClientTests.address
-    sync = clients.NativeClientTests.sync
     vm_interface = clients.NativeClientTests.vm_interface
+    collect = clients.NativeClientTests.collect
     a: Namespace
     status: Status
     port: Interface
@@ -64,12 +65,52 @@ class NativeClientIPTests(TestCase):
         async_to_sync(source._finalize_clients)()
         return source
 
+    def sync(self, source):
+        """Apply through the normal Job entry point with its production retention flags."""
+        target = UnifiNautobotAdapter(job=self.job)
+        target.top_level = source.top_level
+        target.load()
+        job = UnifiDataSource()
+        job.source_adapter = source
+        job.target_adapter = target
+        job.execute_sync()
+        return target
+
     def diff(self, source):
         """Compare without applying any database changes."""
         target = UnifiNautobotAdapter(job=self.job)
         target.top_level = source.top_level
         target.load()
         return source.diff_to(target).summary()
+
+    def test_normal_collection_and_job_sync_create_scoped_client_assignment(self):
+        self.prefix.delete()
+        ownership = MetadataType.objects.get(name="UniFi inventory ownership")
+        ownership.content_types.add(
+            ContentType.objects.get_for_model(Prefix), ContentType.objects.get_for_model(IPAddressRange)
+        )
+        top_level = []
+
+        def source_adapter(**kwargs):
+            adapter = UnifiAdapter(namespace_name=self.a.name, **kwargs)
+            top_level.append(adapter.top_level)
+            return adapter
+
+        with patch.object(clients, "NETWORK_ROWS", self.network_rows), patch.object(
+            clients, "UnifiAdapter", side_effect=source_adapter
+        ):
+            source = self.collect([clients.wired(ip=OLD)])
+        source.top_level = top_level[0]
+        self.assertFalse(IPAddress.objects.filter(host=OLD, parent__namespace=self.a).exists())
+        self.sync(source)
+        address = IPAddress.objects.get(host=OLD, parent__namespace=self.a)
+        link = IPAddressToInterface.objects.get(ip_address=address, interface=self.client_nic)
+        self.assertEqual(address.parent.vlan.vid, 20)
+        self.assertIsNone(self.client_nic.device.primary_ip4_id)
+        metadata = ObjectMetadata.objects.get(metadata_type__name=OWNERSHIP)
+        self.assertEqual(
+            metadata.value["assignments"], [{"ip_address_id": str(address.pk), "assignment_id": str(link.pk)}]
+        )
 
     def test_preview_apply_then_replace_owned_link_without_deleting_address(self):
         source = self.source([clients.wired(ip=OLD)])
@@ -124,9 +165,11 @@ class NativeClientIPTests(TestCase):
         self.sync(self.source([clients.wired(ip=OLD)]))
         original = IPAddressToInterface.objects.get(ip_address__host=OLD, ip_address__parent__namespace=self.a)
         source = self.source([clients.wired(ip=NEW, seen=1760000001)])
-        with patch.object(IPAddressToInterface, "validated_save", side_effect=ValidationError("synthetic failure")):
-            with self.assertRaises(ObjectNotUpdated):
-                self.sync(source)
+        with capture_logs() as logs, patch.object(
+            IPAddressToInterface, "validated_save", side_effect=ValidationError("synthetic failure")
+        ):
+            self.sync(source)
+        self.assertTrue(any(row.get("model") == "client_ip" and row.get("status") == "error" for row in logs))
         self.assertEqual(
             IPAddressToInterface.objects.get(ip_address__host=OLD, ip_address__parent__namespace=self.a).pk, original.pk
         )
@@ -169,8 +212,9 @@ class NativeClientIPTests(TestCase):
         device = self.client_nic.device
         device.primary_ip4 = link.ip_address
         device.validated_save()
-        with self.assertRaises(ObjectNotUpdated):
+        with capture_logs() as logs:
             self.sync(source)
+        self.assertTrue(any(row.get("model") == "client_ip" and row.get("status") == "error" for row in logs))
         self.assertTrue(IPAddressToInterface.objects.filter(pk=link.pk).exists())
         self.assertFalse(IPAddress.objects.filter(host=NEW, parent__namespace=self.a).exists())
 
