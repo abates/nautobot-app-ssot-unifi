@@ -78,3 +78,24 @@ Deferred primary selection requires a device and address with the UniFi ownershi
 
 Changing address rules does not move existing inventory between namespaces.
 Review existing inventory before you change its destination namespace.
+
+
+## Import reported firmware
+
+Enable **Sync firmware** (`sync_firmware` in Job data) to import the version reported by each device.
+This option is disabled by default.
+
+The Job matches a native Software Version by platform and version.
+It reuses an existing match without changing its catalog fields.
+It creates an absent version with Active status.
+It does not create software images or infer image metadata.
+The device platform must already exist.
+
+The device binding records a claim for the `software_version` field.
+A different integration's field claim blocks firmware changes.
+Missing or invalid version evidence and missing platforms also hold the firmware change.
+The Job retains the current native firmware assignment when it holds a change.
+
+Run with **Dryrun** enabled first.
+Review the Software Version and device changes before you disable Dryrun.
+Dryrun does not create version records or assign firmware.

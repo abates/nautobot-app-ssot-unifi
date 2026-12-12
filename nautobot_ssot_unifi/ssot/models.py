@@ -1,18 +1,20 @@
 """Nautobot DiffSync models for Unifi SSoT."""
 
-from typing import TYPE_CHECKING, Annotated, Optional
+from typing import TYPE_CHECKING, Annotated, Optional, Any
 import uuid
 
 from diffsync.exceptions import ObjectNotCreated, ObjectNotUpdated, ObjectNotDeleted
 from django.db import transaction
-from nautobot_ssot.contrib import NautobotModel, CustomFieldAnnotation
+from nautobot_ssot.contrib import NautobotModel, CustomFieldAnnotation, ObjectMetadataAnnotation
 
 from nautobot.extras.models import Tag, Status
-from nautobot.dcim.models import DeviceType, Device, Location, ControllerManagedDeviceGroup, Interface
+from nautobot.dcim.models import DeviceType, Device, Location, ControllerManagedDeviceGroup, Interface, SoftwareVersion
 from nautobot.ipam.models import IPAddress, Prefix, IPAddressToInterface
 from nautobot.ipam.choices import PrefixTypeChoices
 
 from nautobot_ssot_unifi.const import UNIFI_MANUFACTURER, UNIFI_SSOT_TAG
+from nautobot_ssot_unifi.ssot._bindings import _OWNERSHIP_TYPE
+from nautobot_ssot_unifi.ssot._ownership import _claim_available
 from nautobot_ssot_unifi.ssot._bindings import _BindingHold
 
 if TYPE_CHECKING:
@@ -256,6 +258,81 @@ class DeviceModel(ActiveStatusMixin, _BoundModelMixin, NautobotModel):
         if result is not None:
             self._defer_primary_attrs(self.adapter, primary_attrs)
         return result
+
+
+class SoftwareVersionModel(ActiveStatusMixin, NautobotModel):
+    """Reuse shared versions without changing their curated catalog fields."""
+
+    _model = SoftwareVersion
+    _modelname = "software_version"
+    _identifiers = ("platform__name", "version")
+    _attributes = ()
+    platform__name: str
+    version: str
+    status_id: Optional[uuid.UUID] = None
+
+    @classmethod
+    def create(cls, adapter, ids, attrs):
+        """Create only an absent platform and version identity."""
+        existing = cls._model.objects.filter(**ids).first()
+        if existing is not None:
+            return cls(adapter=adapter, pk=existing.pk, **ids)
+        result = super().create(adapter, ids, attrs)
+        result.pk = cls._model.objects.get(**ids).pk
+        return result
+
+
+class FirmwareDeviceModel(DeviceModel):
+    """Opt in to native device firmware and its exact field claim."""
+
+    _attributes = DeviceModel._attributes + (
+        "software_version__platform__name",
+        "software_version__version",
+        "unifi_ownership",
+    )
+    software_version__platform__name: Optional[str] = None
+    software_version__version: Optional[str] = None
+    unifi_ownership: Annotated[
+        Optional[dict[str, Any]], ObjectMetadataAnnotation(metadata_type_name=_OWNERSHIP_TYPE, data_type="json")
+    ] = None
+
+    @staticmethod
+    def _guard_firmware(adapter, target_id, attrs):
+        ownership = attrs.get("unifi_ownership") or {}
+        if any(key.startswith("software_version__") for key in attrs) or "software_version" in ownership.get(
+            "field_paths", []
+        ):
+            _claim_available(target_id, adapter.job._unifi_bindings.integration_id, lock=True)
+
+    @classmethod
+    def create(cls, adapter, ids, attrs):
+        """Admit the firmware assignment and binding in one transaction."""
+        try:
+            with transaction.atomic():
+                adapter.job._unifi_bindings.lock()
+                cls._guard_firmware(adapter, ids["id"], attrs)
+                return super().create(adapter, ids, attrs)
+        except _BindingHold as error:
+            raise ObjectNotCreated(error.reason) from None
+
+    def update(self, attrs):
+        """Preserve held firmware and recheck ownership at the native write."""
+        attrs = dict(attrs)
+        session = self.adapter.job._unifi_bindings
+        if self.id in session.retained_firmware:
+            offset = len(DeviceModel._attributes)
+            for field in self._attributes[offset:]:
+                attrs.pop(field, None)
+        if any(key.startswith("software_version__") for key in attrs):
+            for field in ("software_version__platform__name", "software_version__version"):
+                attrs.setdefault(field, getattr(self, field))
+        try:
+            with transaction.atomic():
+                session.lock()
+                self._guard_firmware(self.adapter, self.id, attrs)
+                return super().update(attrs)
+        except _BindingHold as error:
+            raise ObjectNotUpdated(error.reason) from None
 
 
 class DeviceGroupModel(UnifiModelMixin, NautobotModel):

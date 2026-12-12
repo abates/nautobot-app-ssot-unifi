@@ -7,10 +7,10 @@ from asgiref.sync import sync_to_async, async_to_sync
 
 from diffsync.diff import Diff
 from diffsync.enum import DiffSyncFlags
-from diffsync.exceptions import ObjectNotUpdated
+from diffsync.exceptions import ObjectNotUpdated, ObjectNotFound
 from django.db import transaction
 from nautobot.apps.jobs import Job
-from nautobot.dcim.models import Device
+from nautobot.dcim.models import Device, Platform
 from nautobot.ipam.models import IPAddress
 
 from nautobot_ssot.contrib import NautobotAdapter
@@ -21,6 +21,9 @@ from nautobot_ssot_unifi.ssot import models
 from nautobot_ssot_unifi.ssot.interfaces import _interface_records
 from nautobot_ssot_unifi.ssot._bindings import _BindingHold, _BindingSession, _interface_id, _management_id
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
+
+from nautobot_ssot_unifi.ssot._firmware import _FirmwareHold, _version
+from nautobot_ssot_unifi.ssot._ownership import _claim_available
 
 from nautobot_ssot_unifi.unifi import Client
 
@@ -50,6 +53,13 @@ class UnifiAdapterMixin:
         "ip_address_to_interface",
     )
 
+    def _configure_firmware(self, job):
+        self.sync_firmware = getattr(job, "sync_firmware", False) is True
+        if self.sync_firmware:
+            self.device = models.FirmwareDeviceModel
+            self.software_version = models.SoftwareVersionModel
+            self.top_level = ("software_version",) + self.top_level
+
 
 class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
     """Adapter to connect to Nautobot."""
@@ -60,6 +70,21 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
         """Initialize the adapter."""
         super().__init__(*args, job=job, sync=sync, **kwargs)
         self._primary_ips = []
+        self._configure_firmware(job)
+
+    def load(self):
+        """Read current native firmware for source records with held evidence."""
+        super().load()
+        if not self.sync_firmware:
+            return
+        for target_id, retained in self.job._unifi_bindings.retained_firmware.items():
+            try:
+                target = self.get("device", str(target_id))
+            except ObjectNotFound:
+                continue
+            offset = len(models.DeviceModel._attributes)
+            for field in models.FirmwareDeviceModel._attributes[offset:]:
+                setattr(retained, field, getattr(target, field))
 
     def _load_objects(self, diffsync_model):
         if diffsync_model._modelname in {"device", "interface"}:
@@ -131,6 +156,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         """
         super(*args, **kwargs).__init__()
         self.job = job
+        self._configure_firmware(job)
         self.controller_name = controller_name
         self.default_location_type = default_location_type
         self.default_location_name = default_location_name
@@ -165,6 +191,32 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             address = getattr(native, family)
             setattr(device, f"{family}__host", address.host if address else None)
             setattr(device, f"{family}__parent__namespace__name", address.parent.namespace.name if address else None)
+
+    @sync_to_async
+    def _load_firmware(self, device, site_id, source_id, reported_version):
+        """Project the reported version and an exact device field claim."""
+        session = self.job._unifi_bindings
+        document = dict(session.documents[("device", device.id)])
+        native = Device.objects.filter(pk=device.id).select_related("software_version__platform").first()
+        if native is not None and native.software_version is not None:
+            device.software_version__platform__name = native.software_version.platform.name
+            device.software_version__version = native.software_version.version
+        device.unifi_ownership = document
+        try:
+            version = _version(reported_version)
+            if not Platform.objects.filter(name=device.platform__name).exists():
+                raise _FirmwareHold("missing-platform")
+            _claim_available(device.id, session.integration_id)
+        except (_FirmwareHold, _BindingHold) as error:
+            self._held.append({"kind": "firmware", "site_id": site_id, "source_id": source_id, "reason": error.reason})
+            session.retained_firmware[device.id] = device
+            return
+        self.get_or_add_model_instance(self.software_version(platform__name=device.platform__name, version=version))
+        device.software_version__platform__name = device.platform__name
+        device.software_version__version = version
+        document["field_paths"] = sorted(set(document["field_paths"]) | {"software_version"})
+        session.documents[("device", device.id)] = document
+        device.unifi_ownership = document
 
     @sync_to_async
     def _debug(self, *args, **kwargs):
@@ -280,6 +332,8 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                     platform__name=UNIFI_MAP[unifi_type]["platform"],
                 )
                 await self._debug("Adding device %s", device)
+                if self.sync_firmware:
+                    await self._load_firmware(device, site_id, device_source_id, unifi_device.raw.get("version"))
                 self.add(device)
                 interfaces = _interface_records(unifi_device.raw)
                 self.job._unifi_bindings.observe_interfaces(
