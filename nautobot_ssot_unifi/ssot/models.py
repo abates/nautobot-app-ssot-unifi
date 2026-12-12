@@ -397,7 +397,8 @@ class VlanInterfaceModel(InterfaceModel):
     def update(self, attrs):
         """Only authoritative membership fields may change after target loading."""
         attrs = dict(attrs)
-        fields = self._attributes[len(InterfaceModel._attributes) :]
+        base_field_count = len(InterfaceModel._attributes)
+        fields = self._attributes[base_field_count:]
         if self.id in self.adapter.job._unifi_bindings.retained_membership:
             authoritative = self.adapter.job._unifi_bindings.membership_fields.get(self.id, frozenset())
             for field in fields:

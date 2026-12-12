@@ -1,5 +1,8 @@
 """Check source session cleanup without a live controller."""
 
+# Repeated synthetic fixture parameters keep each regression independent.
+# pylint: disable=duplicate-code
+
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -30,14 +33,20 @@ class SessionCleanupTests(TestCase):
 
     def load(self):
         """Run the synchronous source loader with synthetic connection data."""
-        self.adapter.load(
-            host="controller.example", port=443, username="reader", password=uuid4().hex, verify_cert=True, timeout=1
-        )
+        with patch.object(self.adapter, "_prepare_bindings", AsyncMock()):
+            self.adapter.load(
+                host="controller.example",
+                port=443,
+                username="reader",
+                password=uuid4().hex,
+                verify_cert=True,
+                timeout=1,
+            )
 
     def test_session_closes_after_success(self):
-        with patch.object(Client, "get_sites", AsyncMock(return_value=[Site({"name": "default"})])), patch.object(
-            Client, "get_devices", AsyncMock(return_value=[])
-        ):
+        with patch.object(
+            Client, "get_sites", AsyncMock(return_value=[Site({"_id": "synthetic-site", "name": "default"})])
+        ), patch.object(Client, "get_devices", AsyncMock(return_value=[])):
             self.load()
 
         self.assertEqual(self.adapter.get("site", "Main").location_type__name, "Site")
@@ -60,9 +69,9 @@ class SessionCleanupTests(TestCase):
 
     def test_session_closes_when_device_read_fails(self):
         error = RuntimeError("device read failed")
-        with patch.object(Client, "get_sites", AsyncMock(return_value=[Site({"name": "default"})])), patch.object(
-            Client, "get_devices", AsyncMock(side_effect=error)
-        ):
+        with patch.object(
+            Client, "get_sites", AsyncMock(return_value=[Site({"_id": "synthetic-site", "name": "default"})])
+        ), patch.object(Client, "get_devices", AsyncMock(side_effect=error)):
             with self.assertRaises(RuntimeError) as raised:
                 self.load()
 
