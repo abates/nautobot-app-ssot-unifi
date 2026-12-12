@@ -42,6 +42,35 @@ class HeldArtifactTests(TestCase):
             },
         )
 
+    def test_client_ip_holds_discard_observation_and_configuration_details(self):
+        source = SimpleNamespace(
+            _held=[
+                {
+                    "kind": "client-ip",
+                    "source_id": "00000000-0000-4000-8000-000000000004",
+                    "reason": "invalid-network",
+                    "site_id": "synthetic-site",
+                    "client_mac": "discard",
+                    "raw": {"password": "synthetic-secret"},
+                }
+            ]
+        )
+        report = _held_report(source)
+        self.assertEqual(
+            report,
+            {
+                "schema_version": 1,
+                "held": [
+                    {
+                        "kind": "client-ip",
+                        "source_id": "00000000-0000-4000-8000-000000000004",
+                        "reason": "invalid-network",
+                    }
+                ],
+            },
+        )
+        self.assertNotIn("synthetic-secret", json.dumps(report))
+
     def test_job_publishes_closed_held_projection_without_source_configuration(self):
         job = UnifiDataSource()
         job.create_file = Mock()

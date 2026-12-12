@@ -73,6 +73,11 @@ class UnifiDataSource(DataSource, Job):
         description="Import site-scoped VLANs, configured IPv4 subnets, DHCP pools, and verified interface membership.",
         default=False,
     )
+    sync_client_ips = BooleanVar(
+        description="Import observed IPv4 addresses on matched client interfaces. Requires sync_clients, "
+        "sync_vlans, and the UniFi client IP assignments MetadataType.",
+        default=False,
+    )
     vlan_groups = JSONVar(
         description="Optional entries with site_id and existing vlan_group_id UUID; one group per source site.",
         required=False,
@@ -167,6 +172,8 @@ class UnifiDataSource(DataSource, Job):
         address_scopes=None,
         sync_vlans=False,
         vlan_groups=None,
+        sync_clients=False,
+        sync_client_ips=False,
         **kwargs,
     ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
@@ -175,6 +182,11 @@ class UnifiDataSource(DataSource, Job):
         self.controller = controller
         if not isinstance(sync_vlans, bool):
             raise ValidationError({"sync_vlans": "Must be a boolean."})
+        if not isinstance(sync_client_ips, bool):
+            raise ValidationError({"sync_client_ips": "Must be a boolean."})
+        if sync_client_ips and not (sync_clients is True and sync_vlans):
+            raise ValidationError({"sync_client_ips": "Requires sync_clients and sync_vlans."})
+        self.sync_client_ips = sync_client_ips
         self.sync_vlans = sync_vlans
         self.vlan_groups = vlan_groups
         self._unifi_vlan_groups = _group_bindings(vlan_groups) if sync_vlans else {}

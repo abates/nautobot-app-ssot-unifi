@@ -69,7 +69,6 @@ class UnifiAdapterMixin:
             self.ip_address_range = _IPAddressRangeModel
             self.top_level = ("vlan", "network_prefix", "ip_address_range") + self.top_level
 
-
     def _configure_client_ips(self, job):
         """Register assignment models only for the approved explicit option."""
         self.sync_client_ips = getattr(job, "sync_client_ips", False) is True
