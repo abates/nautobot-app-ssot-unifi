@@ -75,6 +75,12 @@ class UnifiDataSource(DataSource, Job):
         required=False,
     )
 
+    sync_clients = BooleanVar(
+        description="Import last-known client network and switch-port/AP attachment observations. Requires sync_vlans "
+        "and the UniFi client observation schema.",
+        default=False,
+    )
+
     class Meta:  # pylint: disable=too-few-public-methods
         """Meta data for Unifi."""
 
@@ -164,8 +170,9 @@ class UnifiDataSource(DataSource, Job):
         address_scopes=None,
         sync_vlans=False,
         vlan_groups=None,
+        sync_clients=False,
         **kwargs,
-    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
+    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,too-many-locals,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
@@ -173,6 +180,11 @@ class UnifiDataSource(DataSource, Job):
         if not isinstance(sync_vlans, bool):
             raise ValidationError({"sync_vlans": "Must be a boolean."})
         self.sync_vlans = sync_vlans
+        if not isinstance(sync_clients, bool):
+            raise ValidationError({"sync_clients": "Must be a boolean."})
+        if sync_clients and not sync_vlans:
+            raise ValidationError({"sync_clients": "Requires sync_vlans for the network facts clients report."})
+        self.sync_clients = sync_clients
         self.vlan_groups = vlan_groups
         self._unifi_vlan_groups = _group_bindings(vlan_groups) if sync_vlans else {}
         self.namespace = namespace if namespace is not None else Namespace.objects.get(name="Global")
