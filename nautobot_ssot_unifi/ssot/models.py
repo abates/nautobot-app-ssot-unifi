@@ -126,7 +126,9 @@ class _BoundModelMixin:
                     session.check_parent(ids["id"], attrs["device__id"])
                 cls._guard_extension_fields(adapter, ids["id"], attrs)
                 result = session.admit(
-                    cls._modelname, ids["id"], lambda: super(_BoundModelMixin, cls).create(adapter, ids, attrs)
+                    getattr(cls, "_binding_kind", cls._modelname),
+                    ids["id"],
+                    lambda: super(_BoundModelMixin, cls).create(adapter, ids, attrs),
                 )
                 obj = cls._model.objects.get(pk=ids["id"])
                 obj.tags.add(Tag.objects.get(name=UNIFI_SSOT_TAG))
@@ -141,7 +143,7 @@ class _BoundModelMixin:
         try:
             with transaction.atomic():
                 session.lock()
-                session.check(self._modelname, self.id)
+                session.check(getattr(type(self), "_binding_kind", self._modelname), self.id)
                 self._model.objects.select_for_update().get(pk=self.id)
                 # Do not reuse a stale ORM object cached during preview.
                 self.adapter.cache.invalidate_cache()

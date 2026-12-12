@@ -11,13 +11,14 @@ from diffsync.exceptions import ObjectNotUpdated
 from django.db import transaction
 from nautobot.apps.jobs import Job
 from nautobot.dcim.models import Device
-from nautobot.ipam.models import IPAddress
+from nautobot.ipam.models import IPAddress, Prefix
 
 from nautobot_ssot.contrib import NautobotAdapter
 from structlog import BoundLogger
 
 from nautobot_ssot_unifi.const import UNIFI_MAP, UNIFI_SSOT_INTERFACE_TYPES
 from nautobot_ssot_unifi.ssot import models
+from nautobot_ssot_unifi.ssot._ipam import _NetworkPrefixModel, _IPAddressRangeModel, _project_network_graph
 from nautobot_ssot_unifi.ssot.interfaces import _interface_records
 from nautobot_ssot_unifi.ssot._bindings import _BindingHold, _BindingSession, _interface_id, _management_id
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
@@ -64,7 +65,9 @@ class UnifiAdapterMixin:
         if self.sync_vlans:
             self.interface = models.VlanInterfaceModel
             self.vlan = models.VLANModel
-            self.top_level = ("vlan",) + self.top_level
+            self.network_prefix = _NetworkPrefixModel
+            self.ip_address_range = _IPAddressRangeModel
+            self.top_level = ("vlan", "network_prefix", "ip_address_range") + self.top_level
 
 
 class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
@@ -79,6 +82,15 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
         self._configure_vlans(job)
 
     def _load_objects(self, diffsync_model):
+        if diffsync_model._modelname == "prefix" and self.sync_vlans:
+            for obj in diffsync_model._get_queryset().exclude(pk__in=self.job._unifi_bindings.targets("prefix")):
+                self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
+            return
+        if hasattr(diffsync_model, "_binding_kind"):
+            targets = self.job._unifi_bindings.targets(diffsync_model._binding_kind)
+            for obj in diffsync_model._get_queryset().filter(pk__in=targets):
+                self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
+            return
         if diffsync_model._modelname in {"device", "interface", "vlan"}:
             targets = self.job._unifi_bindings.targets(diffsync_model._modelname)
             for obj in diffsync_model._get_queryset().filter(pk__in=targets):
@@ -165,10 +177,18 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         self._configure_vlans(job)
         self.namespace_name = namespace_name
         self.address_scope_resolver = address_scope_resolver or AddressScopeResolver(None, namespace_name)
+        self._network_prefix_keys = set()
 
     @sync_to_async
     def _prepare_bindings(self):
         self.job._unifi_bindings = _BindingSession(self.job.controller.external_integration.pk)
+        if self.sync_vlans:
+            self._network_prefix_keys.update(
+                (obj.namespace.name, str(obj.network), obj.prefix_length)
+                for obj in Prefix.objects.filter(pk__in=self.job._unifi_bindings.targets("prefix")).select_related(
+                    "namespace"
+                )
+            )
 
     @sync_to_async
     def _target_id(self, kind, site_id, source_id, collision_lookup):
@@ -177,6 +197,11 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         except _BindingHold as error:
             self._held.append({"kind": kind, "site_id": site_id, "source_id": source_id, "reason": error.reason})
             return None
+
+    @sync_to_async
+    def _load_network_graph(self, site_id, raw_networks, networks):
+        """Project configured prefixes and explicit DHCP spans read-only."""
+        _project_network_graph(self, site_id, raw_networks, networks)
 
     @sync_to_async
     def _retain_primaries(self, device):
@@ -304,15 +329,17 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
     async def _assign_ip(self, ip: str, netmask: str, interface: str) -> IPNetwork:
         ip_address = IPNetwork(f"{ip}/{netmask}")
         namespace_name = self.address_scope_resolver.resolve(str(ip_address.ip))
-        prefix, created = self.get_or_add_model_instance(
-            self.prefix(
-                namespace__name=namespace_name,
-                network=str(ip_address.network),
-                prefix_length=ip_address.prefixlen,
+        prefix_key = (namespace_name, str(ip_address.network), ip_address.prefixlen)
+        if prefix_key not in self._network_prefix_keys:
+            prefix, created = self.get_or_add_model_instance(
+                self.prefix(
+                    namespace__name=namespace_name,
+                    network=str(ip_address.network),
+                    prefix_length=ip_address.prefixlen,
+                )
             )
-        )
-        if created:
-            await self._debug("Added prefix %s", prefix)
+            if created:
+                await self._debug("Added prefix %s", prefix)
 
         _, created = self.get_or_add_model_instance(
             self.ip_address(
