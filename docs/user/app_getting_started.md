@@ -79,6 +79,40 @@ Deferred primary selection requires a device and address with the UniFi ownershi
 Changing address rules does not move existing inventory between namespaces.
 Review existing inventory before you change its destination namespace.
 
+## Exact source identity
+
+Devices and interfaces use native UUIDs for synchronization.
+The binding key includes the external integration UUID, UniFi site ID, and source object ID.
+Device names and interface labels remain editable attributes.
+Interface keys use the device source ID and a port index or an exact operating system interface name.
+A separate key identifies a logical management interface.
+
+The JSON metadata type `UniFi inventory ownership` must exist for Device and Interface objects.
+Each binding uses whole-object scope (`scoped_fields=[]`).
+Its JSON value has this form:
+
+```json
+{
+  "schema_version": 1,
+  "integration_id": "00000000-0000-0000-0000-000000000001",
+  "site_id": "site-a",
+  "source_object_id": "device-a",
+  "field_paths": []
+}
+```
+
+The values above are synthetic.
+An empty `field_paths` list does not claim extension fields.
+Preview reads binding metadata without writing inventory.
+Synchronization creates a new record and its binding in one transaction.
+It checks ownership again before each update.
+Name collisions and ambiguous bindings block admission.
+Existing inventory requires an exact binding; a matching name or label does not authorize adoption.
+Missing source objects remain in Nautobot.
+
+The job writes `unifi-held.json` with the approved held-report schema.
+The report includes closed reason codes and source identities for enabled dependent features.
+It excludes site IDs, source configuration, and exception messages.
 
 ## Import reported firmware
 

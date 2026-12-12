@@ -38,7 +38,10 @@ class SiteRoutingTests(TestCase):
         adapter = UnifiAdapter(
             job=job, controller_name="Controller", default_location_type="Site", default_location_name="Home"
         )
-        with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
+        with (
+            patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client),
+            patch.object(UnifiAdapter, "_prepare_bindings", AsyncMock()),
+        ):
             adapter.load(
                 host="controller.example",
                 port=443,
