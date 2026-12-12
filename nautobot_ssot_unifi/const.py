@@ -42,6 +42,8 @@ UNIFI_MAP = {
     },
 }
 
+UNIFI_AP_GROUP = "access-points"
+
 UNIFI_SSOT_TAG = "unifi-ssot"
 
 UNIFI_SSOT_INTERFACE_TYPES = {

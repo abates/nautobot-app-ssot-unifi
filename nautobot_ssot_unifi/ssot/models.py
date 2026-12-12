@@ -1,19 +1,24 @@
 """Nautobot DiffSync models for Unifi SSoT."""
 
-from typing import TYPE_CHECKING, Annotated, Optional
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Optional
 import uuid
 
 from diffsync.exceptions import ObjectNotCreated, ObjectNotUpdated, ObjectNotDeleted
 from django.db import transaction
-from nautobot_ssot.contrib import NautobotModel, CustomFieldAnnotation
+from nautobot_ssot.contrib import NautobotModel, CustomFieldAnnotation, ObjectMetadataAnnotation
 
 from nautobot.extras.models import Tag, Status
 from nautobot.dcim.models import DeviceType, Device, Location, ControllerManagedDeviceGroup, Interface
 from nautobot.ipam.models import IPAddress, Prefix, IPAddressToInterface
 from nautobot.ipam.choices import PrefixTypeChoices
 
-from nautobot_ssot_unifi.const import UNIFI_MANUFACTURER, UNIFI_SSOT_TAG
-from nautobot_ssot_unifi.ssot._bindings import _BindingHold
+from nautobot.wireless.choices import WirelessNetworkModeChoices
+from nautobot.wireless.models import ControllerManagedDeviceGroupWirelessNetworkAssignment, WirelessNetwork
+
+from nautobot_ssot_unifi.const import UNIFI_AP_GROUP, UNIFI_MANUFACTURER, UNIFI_SSOT_TAG
+from nautobot_ssot_unifi.ssot._bindings import _BindingHold, _CLAIM_PATHS, _OWNERSHIP_TYPE
+from nautobot_ssot_unifi.ssot._ownership import _claim_available
+from nautobot_ssot_unifi.ssot._wireless import _write_source_authentication
 
 if TYPE_CHECKING:
     from nautobot_ssot_unifi.ssot.adapters import UnifiNautobotAdapter
@@ -123,8 +128,11 @@ class _BoundModelMixin:
                 session.lock()
                 if cls._modelname == "interface":
                     session.check_parent(ids["id"], attrs["device__id"])
+                cls._guard_extension_fields(adapter, ids["id"], attrs)
                 result = session.admit(
-                    cls._modelname, ids["id"], lambda: super(_BoundModelMixin, cls).create(adapter, ids, attrs)
+                    getattr(cls, "_binding_kind", cls._modelname),
+                    ids["id"],
+                    lambda: super(_BoundModelMixin, cls).create(adapter, ids, attrs),
                 )
                 obj = cls._model.objects.get(pk=ids["id"])
                 obj.tags.add(Tag.objects.get(name=UNIFI_SSOT_TAG))
@@ -139,15 +147,28 @@ class _BoundModelMixin:
         try:
             with transaction.atomic():
                 session.lock()
-                session.check(self._modelname, self.id)
+                session.check(getattr(self, "_binding_kind", self._modelname), self.id)
                 self._model.objects.select_for_update().get(pk=self.id)
                 # Do not reuse a stale ORM object cached during preview.
                 self.adapter.cache.invalidate_cache()
                 if self._modelname == "interface":
                     session.check_native_parent(self.id, attrs.get("device__id", self.device__id))
+                self._guard_extension_fields(self.adapter, self.id, attrs)
                 return super().update(attrs)
         except _BindingHold as error:
             raise ObjectNotUpdated(error.reason) from None
+
+    @classmethod
+    def _guard_extension_fields(cls, adapter, target_id, attrs):
+        """Check wireless field claims while holding the inventory transaction."""
+        if cls._modelname == "wireless_network":
+            _claim_available(
+                target_id,
+                adapter.job._unifi_bindings.integration_id,
+                lock=True,
+                model=cls._model,
+                paths=_CLAIM_PATHS["wirelessnetwork"],
+            )
 
     def delete(self):
         """This inventory increment never deletes a Device or Interface."""
@@ -271,6 +292,39 @@ class DeviceGroupModel(UnifiModelMixin, NautobotModel):
 
     controller__name: str
     name: str
+
+    @classmethod
+    def get_queryset(cls):
+        """The access-point group has its own model, compared only when wireless sync is enabled."""
+        return super().get_queryset().exclude(name=UNIFI_AP_GROUP)
+
+
+class WirelessDeviceGroupModel(UnifiModelMixin, NautobotModel):
+    """Connector-owned access-point child of the default group."""
+
+    _model = ControllerManagedDeviceGroup
+    _modelname = "wireless_device_group"
+    _identifiers = ("controller__name", "name")
+    _attributes = ("parent__name",)
+
+    controller__name: str
+    name: str
+    parent__name: Optional[str] = None
+
+    @classmethod
+    def get_queryset(cls):
+        """Compare only the connector's access-point group."""
+        return super().get_queryset().filter(name=UNIFI_AP_GROUP)
+
+    @classmethod
+    def create(cls, adapter, ids, attrs):
+        """Mark a new group wireless-capable so Nautobot shows its wireless views."""
+        result = super().create(adapter, ids, attrs)
+        obj = cls._model.objects.get(**ids)
+        if not obj.capabilities:
+            obj.capabilities = ["wireless"]
+            obj.validated_save()
+        return result
 
 
 class InterfaceModel(ActiveStatusMixin, _BoundModelMixin, NautobotModel):
@@ -426,3 +480,83 @@ class IPAddressToInterfaceModel(NautobotModel):
     ip_address__host: str
     ip_address__parent__namespace__name: str = "Global"
     interface__id: uuid.UUID
+
+
+class WirelessNetworkModel(_BoundModelMixin, NautobotModel):
+    """A configured SSID, identified by its exact source binding rather than its generated name."""
+
+    _model = WirelessNetwork
+    _modelname = "wireless_network"
+    _binding_kind: ClassVar[str] = "wirelessnetwork"
+    _identifiers = ("id",)
+    _attributes = (
+        "name",
+        "ssid",
+        "mode",
+        "enabled",
+        "authentication",
+        "hidden",
+        "unifi_ownership",
+        "unifi_source_authentication",
+    )
+    id: uuid.UUID
+    name: str
+    ssid: str
+    mode: str = WirelessNetworkModeChoices.CENTRAL
+    enabled: bool
+    authentication: str
+    hidden: bool
+    unifi_ownership: Annotated[
+        dict[str, Any], ObjectMetadataAnnotation(metadata_type_name=_OWNERSHIP_TYPE, data_type="json")
+    ]
+    # Field-scoped connector metadata, read and written outside SSoT's whole-object annotation.
+    unifi_source_authentication: Optional[dict[str, Any]] = None
+
+    @classmethod
+    def _update_obj_with_parameters(cls, obj, parameters, adapter):
+        parameters = dict(parameters)
+        unset = object()
+        source_authentication = parameters.pop("unifi_source_authentication", unset)
+        super()._update_obj_with_parameters(obj, parameters, adapter)
+        if source_authentication is not unset:
+            _write_source_authentication(obj, source_authentication)
+
+
+class WirelessAssignmentModel(NautobotModel):
+    """Assignment of an owned SSID to the access-point group; ownership follows the SSID binding."""
+
+    _model = ControllerManagedDeviceGroupWirelessNetworkAssignment
+    _modelname = "wireless_assignment"
+    _identifiers = ("wireless_network__id", "controller_managed_device_group__name")
+    _attributes = ("vlan__id",)
+
+    wireless_network__id: uuid.UUID
+    controller_managed_device_group__name: str
+    vlan__id: Optional[uuid.UUID] = None
+
+    @classmethod
+    def create(cls, adapter, ids, attrs):
+        """Assign only an SSID whose exact binding is rechecked inside the write."""
+        session = adapter.job._unifi_bindings
+        try:
+            with transaction.atomic():
+                session.lock()
+                session.check("wirelessnetwork", ids["wireless_network__id"])
+                return super().create(adapter, ids, attrs)
+        except _BindingHold as error:
+            raise ObjectNotCreated(error.reason) from None
+
+    def update(self, attrs):
+        """Change the VLAN only while the SSID binding still belongs to this integration."""
+        session = self.adapter.job._unifi_bindings
+        try:
+            with transaction.atomic():
+                session.lock()
+                session.check("wirelessnetwork", self.wireless_network__id)
+                return super().update(attrs)
+        except _BindingHold as error:
+            raise ObjectNotUpdated(error.reason) from None
+
+    def delete(self):
+        """A missing or held assignment is retained, never removed automatically."""
+        raise ObjectNotDeleted("UniFi wireless assignments are retained.")

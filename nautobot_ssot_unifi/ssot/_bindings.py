@@ -7,10 +7,11 @@ from uuid import uuid4
 
 _OWNERSHIP_TYPE = "UniFi inventory ownership"
 _CLAIM_PATHS = {
+    "wirelessnetwork": frozenset({"name", "ssid", "mode", "enabled", "authentication", "hidden"}),
     "device": frozenset({"software_version"}),
     "interface": frozenset({"mode", "untagged_vlan", "tagged_vlans"}),
 }
-_APP_LABELS = {"device": "dcim", "interface": "dcim"}
+_APP_LABELS = {"device": "dcim", "interface": "dcim", "wirelessnetwork": "wireless"}
 
 
 def _text(value):
@@ -207,7 +208,9 @@ class _BindingSession:
     def _model(kind):
         from nautobot.dcim.models import Device, Interface
 
-        return {"device": Device, "interface": Interface}[kind]
+        from nautobot.wireless.models import WirelessNetwork
+
+        return {"device": Device, "interface": Interface, "wirelessnetwork": WirelessNetwork}[kind]
 
     def targets(self, kind):
         return [

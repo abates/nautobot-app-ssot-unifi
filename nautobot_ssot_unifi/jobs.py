@@ -44,6 +44,11 @@ class UnifiDataSource(DataSource, Job):
         super().__init__()
         self.diffsync_flags |= DiffSyncFlags.SKIP_UNMATCHED_DST
 
+    sync_wireless = BooleanVar(
+        description="Import configured wireless networks (SSIDs), their VLANs, and the access-point group. "
+        "Requires sync_vlans and the UniFi wireless schema.",
+        default=False,
+    )
     debug: bool = BooleanVar(description="Enable for more verbose debug logging", default=False)
     controller: Controller = ObjectVar(description="Unifi Controller to sync with", model=Controller)
     location_type: LocationType = ObjectVar(
@@ -155,9 +160,15 @@ class UnifiDataSource(DataSource, Job):
         *args,
         namespace=None,
         address_scopes=None,
+        sync_wireless=False,
         **kwargs,
     ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
+        if not isinstance(sync_wireless, bool):
+            raise ValidationError({"sync_wireless": "Must be a boolean."})
+        if sync_wireless and not kwargs.get("sync_vlans", False):
+            raise ValidationError({"sync_wireless": "Requires sync_vlans for the networks SSIDs carry."})
+        self.sync_wireless = sync_wireless
         self.dryrun = dryrun
         self.debug = debug
         self.controller = controller
