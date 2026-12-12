@@ -205,7 +205,7 @@ class InterfaceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
     device__controller_managed_device_group__controller__name: str
 
     type: str
-    unifi_port_id: Annotated[int, CustomFieldAnnotation(name="unifi_port_id")] = None
+    unifi_port_id: Annotated[Optional[int], CustomFieldAnnotation(name="unifi_port_id")] = None
 
     status_id: uuid.UUID = None
 

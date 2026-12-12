@@ -16,6 +16,7 @@ from structlog import BoundLogger
 
 from nautobot_ssot_unifi.const import UNIFI_MAP, UNIFI_SSOT_INTERFACE_TYPES
 from nautobot_ssot_unifi.ssot import models
+from nautobot_ssot_unifi.ssot.interfaces import _interface_records
 
 from nautobot_ssot_unifi.unifi import Client
 
@@ -199,15 +200,21 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 )
                 await self._debug("Adding device %s", device)
                 self.add(device)
-                for port in unifi_device.port_table:
-                    media = port.get("media")
+                interfaces = _interface_records(unifi_device.raw)
+                config_network = unifi_device.raw["config_network"]
+                if (
+                    config_network
+                    and config_network["type"] == "static"
+                    and any(row["name"] == "mgmt" for row in interfaces)
+                ):
+                    # A source interface name alone cannot bind the controller's
+                    # device-level address to that interface.
+                    raise ValueError("Reported management interface conflicts with synthetic management interface.")
+                for port in interfaces:
                     interface = self._create_interface(
                         device,
                         port["name"],
-                        UNIFI_SSOT_INTERFACE_TYPES.get(
-                            media.lower() if isinstance(media, str) else "other",
-                            UNIFI_SSOT_INTERFACE_TYPES["other"],
-                        ),
+                        port["type"],
                         port["port_idx"],
                     )
                     if port.get("ip") and port.get("netmask"):
