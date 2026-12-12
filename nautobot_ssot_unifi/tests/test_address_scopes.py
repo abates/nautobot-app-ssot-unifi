@@ -1,5 +1,8 @@
 """Address rules reject unsafe mappings before the native sync can write."""
 
+# Test framework variables and the deferred queue are private by design.
+# pylint: disable=protected-access
+
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -17,6 +20,8 @@ B = "00000000-0000-4000-8000-000000000005"
 
 
 class AddressScopeTests(TestCase):
+    """Check address-rule validation before source collection."""
+
     def test_native_job_json_field_preserves_empty_rules_for_api_and_form(self):
         field = UnifiDataSource._get_vars()["address_scopes"].as_field()
         for value in ([], "[]"):
@@ -29,6 +34,7 @@ class AddressScopeTests(TestCase):
             self.assertIsNone(field.clean(value))
 
     def prepare(self, rules):
+        """Prepare rules with synthetic existing namespaces."""
         namespaces = {UUID(A): Namespace(id=A, name="routing-a"), UUID(B): Namespace(id=B, name="routing-b")}
 
         def lookup(**fields):
@@ -59,6 +65,7 @@ class AddressScopeTests(TestCase):
         return job
 
     def resolver(self, rules):
+        """Return the resolver prepared by the native Job."""
         job = self.prepare(rules)
         self.assertIsNotNone(
             getattr(job, "address_scope_resolver", None), "Job must validate and prepare address rules"

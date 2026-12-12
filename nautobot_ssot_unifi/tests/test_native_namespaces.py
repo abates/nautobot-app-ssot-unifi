@@ -1,8 +1,13 @@
 """Real native DiffSync/ORM namespace and primary-ordering regressions."""
 
+# Test framework variables and the deferred queue are private by design.
+# pylint: disable=protected-access
+
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+import structlog
 
 from aiounifi.models.device import Device as UnifiDevice
 from aiounifi.models.site import Site
@@ -33,14 +38,17 @@ from nautobot_ssot_unifi.const import UNIFI_SSOT_TAG
 from nautobot_ssot_unifi.jobs import UnifiDataSource
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapterMixin, UnifiNautobotAdapter
 from nautobot_ssot_unifi.ssot.models import IPAddressModel, IPAddressToInterfaceModel, PrefixModel
-import structlog
 
 
 class Snapshot(UnifiAdapterMixin, Adapter):
+    """Sync native IPAM and device records in dependency order."""
+
     top_level = ("prefix", "ip_address", "device", "interface", "ip_address_to_interface")
 
 
 class NativeNamespaceTests(TestCase):
+    """Check namespace isolation and ownership with transactional native records."""
+
     def setUp(self):
         populate_status_choices(apps, None)
         self.tag, _ = Tag.objects.get_or_create(name=UNIFI_SSOT_TAG)
@@ -70,9 +78,10 @@ class NativeNamespaceTests(TestCase):
             self.assertEqual(
                 (obj.mask_length, obj.parent.prefix_length, obj.parent.namespace_id), (25, 25, namespace.pk)
             )
-        self.assertNotEqual(*addresses)
+        self.assertNotEqual(addresses[0], addresses[1])
 
     def fixture(self):
+        """Create a tagged device and its existing primary assignment."""
         role = Role.objects.create(name="contract-role")
         role.content_types.add(ContentType.objects.get_for_model(Device))
         maker = Manufacturer.objects.create(name="contract-maker")
@@ -105,6 +114,7 @@ class NativeNamespaceTests(TestCase):
         return device, interface
 
     def address(self, namespace, prefix, address):
+        """Create a tagged prefix and address within a namespace."""
         parent = Prefix.objects.create(namespace=namespace, prefix=prefix, type="network", status=self.status)
         parent.tags.add(self.tag)
         obj = IPAddress.objects.create(parent=parent, address=address, status=self.status)
@@ -112,6 +122,7 @@ class NativeNamespaceTests(TestCase):
         return obj
 
     def source(self, namespace=None, device_name="contract-device"):
+        """Build a synthetic native source snapshot."""
         namespace = namespace or self.a
         source = Snapshot()
         device = source.device(
@@ -157,6 +168,7 @@ class NativeNamespaceTests(TestCase):
         return source
 
     def sync(self, source, flags=DiffSyncFlags.SKIP_UNMATCHED_DST):
+        """Run native synchronization against the transactional inventory."""
         target = UnifiNautobotAdapter(job=self.job)
         target.top_level = Snapshot.top_level
         target.load()
@@ -344,15 +356,15 @@ class NativeNamespaceTests(TestCase):
                         ),
                         patch("nautobot_ssot_unifi.jobs.fqdn_to_ip", return_value="192.0.2.1"),
                     ):
-                        kwargs = dict(
-                            dryrun=rules == valid,
-                            debug=False,
-                            controller=controller,
-                            default_location=None,
-                            location_type=None,
-                            namespace=self.a,
-                            address_scopes=rules,
-                        )
+                        kwargs = {
+                            "dryrun": rules == valid,
+                            "debug": False,
+                            "controller": controller,
+                            "default_location": None,
+                            "location_type": None,
+                            "namespace": self.a,
+                            "address_scopes": rules,
+                        }
                         if rules == valid:
                             job.run(**kwargs)
                         else:

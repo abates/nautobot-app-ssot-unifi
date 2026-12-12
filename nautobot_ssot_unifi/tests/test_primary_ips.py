@@ -1,5 +1,8 @@
 """Primary address family values survive deferred device creation."""
 
+# Test framework variables and the deferred queue are private by design.
+# pylint: disable=protected-access
+
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
@@ -12,7 +15,10 @@ from nautobot_ssot_unifi.ssot.models import ActiveStatusMixin, DeviceModel
 
 
 class PrimaryIPTests(TestCase):
+    """Check independent deferred primary updates."""
+
     def device(self):
+        """Build a synthetic device with a native target adapter."""
         adapter = UnifiNautobotAdapter(job=SimpleNamespace())
         return DeviceModel(
             adapter=adapter,

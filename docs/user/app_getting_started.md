@@ -75,7 +75,6 @@ Nautobot validates that each selected primary address has an interface assignmen
 Assignment creation requires an address and interface with the UniFi ownership tag.
 Assignment loading requires the same ownership on both endpoints.
 Deferred primary selection requires a device and address with the UniFi ownership tag.
-These checks do not prevent other inventory models from adopting existing objects.
 
 Changing address rules does not move existing inventory between namespaces.
 Review existing inventory before you change its destination namespace.

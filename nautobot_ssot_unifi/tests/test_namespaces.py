@@ -15,7 +15,10 @@ from nautobot_ssot_unifi.tests.test_namespace_source import load_source
 
 
 class NamespaceTests(TestCase):
+    """Check namespace-qualified source and target identities."""
+
     def address(self, **changes):
+        """Build a synthetic namespace-qualified address."""
         return IPAddressModel(
             host="192.0.2.1",
             parent__namespace__name="routing-a",
@@ -25,6 +28,8 @@ class NamespaceTests(TestCase):
 
     def test_source_mask_change_updates_existing_scoped_address(self):
         class Snapshot(Adapter):
+            """Compare only address records."""
+
             ip_address = IPAddressModel
             top_level = ("ip_address",)
 
@@ -49,6 +54,7 @@ class NamespaceTests(TestCase):
         )
 
     def source(self, namespace):
+        """Collect synthetic source data in the selected namespace."""
         return load_source(
             namespace=namespace,
             ethernet_table=[{"name": "eth0", "ip": "192.0.2.1", "netmask": "255.255.255.0"}],
