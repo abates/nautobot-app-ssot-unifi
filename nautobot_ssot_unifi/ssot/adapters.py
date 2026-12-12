@@ -19,6 +19,7 @@ from structlog import BoundLogger
 from nautobot_ssot_unifi.const import UNIFI_MAP, UNIFI_SSOT_INTERFACE_TYPES
 from nautobot_ssot_unifi.ssot import models
 from nautobot_ssot_unifi.ssot._ipam import _NetworkPrefixModel, _IPAddressRangeModel, _project_network_graph
+from nautobot_ssot_unifi.ssot._site_identity import _site_scopes
 from nautobot_ssot_unifi.ssot.interfaces import _interface_records
 from nautobot_ssot_unifi.ssot._bindings import _BindingHold, _BindingSession, _interface_id, _management_id
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
@@ -444,10 +445,14 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             )
         )
         sites = list(await self.client.get_sites())
+        recorded_ids = self.job._unifi_bindings.site_ids()
         if self.sync_vlans:
-            _included_sites(self.job._unifi_vlan_groups, [site.site_id for site in sites])
+            recorded_ids.update(self.job._unifi_vlan_groups)
+        scopes = _site_scopes(sites, recorded_ids)
+        if self.sync_vlans:
+            _included_sites(self.job._unifi_vlan_groups, list(scopes.values()))
         for site in sites:
-            site_id = site.site_id
+            site_id = scopes[site.site_id]
             site_name = site.name
             self.client.current_site = site_name
             if self.sync_vlans:
