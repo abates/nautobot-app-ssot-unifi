@@ -47,7 +47,7 @@ class NativeNetworkGraphTests(TestCase):
         self.job._unifi_vlan_groups = {"site-a": self.group.pk}
 
     @staticmethod
-    def network(**changes):
+    def _network(**changes):
         """The gateway address identifies a configured subnet, not a host lease."""
         return {
             "_id": "lan",
@@ -61,7 +61,7 @@ class NativeNetworkGraphTests(TestCase):
             **changes,
         }
 
-    def adapter(self, resolver=None):
+    def _adapter(self, resolver=None):
         """Build the source model registry without collecting VLAN inventory."""
         self.job._unifi_bindings = _BindingSession(self.integration.pk)
         return UnifiAdapter(
@@ -73,9 +73,9 @@ class NativeNetworkGraphTests(TestCase):
             address_scope_resolver=resolver,
         )
 
-    def source(self, rows, resolver=None):
+    def _source(self, rows, resolver=None):
         """Build an opt-in snapshot from synthetic network configuration."""
-        source = self.adapter(resolver)
+        source = self._adapter(resolver)
         loader = getattr(source, "_load_network_graph", None)
         self.assertTrue(callable(loader), "Configured subnet/DHCP graph loader is missing")
         source.top_level = ("vlan", "network_prefix", "ip_address_range")
@@ -84,9 +84,9 @@ class NativeNetworkGraphTests(TestCase):
         return source
 
     def test_graph_projection_is_read_only_and_uses_the_supplied_vlan_map(self):
-        source = self.adapter()
+        source = self._adapter()
         vlan_id = uuid4()
-        async_to_sync(source._load_network_graph)("site-a", [self.network()], {"lan": vlan_id})
+        async_to_sync(source._load_network_graph)("site-a", [self._network()], {"lan": vlan_id})
         self.assertEqual(len(source.get_all("network_prefix")), 1)
         self.assertEqual(source.get_all("network_prefix")[0].vlan__id, vlan_id)
         self.assertEqual(len(source.get_all("ip_address_range")), 1)
@@ -95,12 +95,12 @@ class NativeNetworkGraphTests(TestCase):
         self.assertFalse(ObjectMetadata.objects.exists())
 
     def test_graph_projection_does_not_invent_a_missing_vlan_binding(self):
-        source = self.adapter()
-        async_to_sync(source._load_network_graph)("site-a", [self.network()], {})
+        source = self._adapter()
+        async_to_sync(source._load_network_graph)("site-a", [self._network()], {})
         self.assertEqual(source.get_all("network_prefix"), [])
         self.assertEqual(source.get_all("ip_address_range"), [])
 
-    def sync(self, source, strict=False):
+    def _sync(self, source, strict=False):
         """Apply through native SSoT and return the target adapter."""
         target = UnifiNautobotAdapter(job=self.job)
         target.top_level = source.top_level
@@ -112,8 +112,8 @@ class NativeNetworkGraphTests(TestCase):
         return target
 
     def test_configured_subnet_and_pool_are_native_and_repeat_without_changes(self):
-        rows = [self.network()]
-        self.sync(self.source(rows))
+        rows = [self._network()]
+        self._sync(self._source(rows))
         prefix = Prefix.objects.get(namespace=self.a, network="192.0.2.0", prefix_length=24)
         pool = IPAddressRange.objects.get(parent=prefix)
         self.assertEqual(prefix.vlan.vid, 20)
@@ -121,8 +121,8 @@ class NativeNetworkGraphTests(TestCase):
         self.assertFalse(pool.count_as_utilized)
         self.assertFalse(pool.is_exclusive)
         original = prefix.pk, pool.pk
-        source = self.source(rows)
-        target = self.sync(source)
+        source = self._source(rows)
+        target = self._sync(source)
         self.assertEqual(source.diff_to(target).summary()["update"], 0)
         self.assertEqual(
             (Prefix.objects.get(pk=original[0]).pk, IPAddressRange.objects.get(pk=original[1]).pk), original
@@ -130,31 +130,31 @@ class NativeNetworkGraphTests(TestCase):
         self.assertEqual(ObjectMetadata.objects.filter(metadata_type__name="UniFi inventory ownership").count(), 3)
 
     def test_protected_untagged_corporate_network_links_to_vlan_one(self):
-        self.sync(self.source([self.network(vlan=None, vlan_enabled=False, attr_no_delete=True)]))
+        self._sync(self._source([self._network(vlan=None, vlan_enabled=False, attr_no_delete=True)]))
         self.assertTrue(Prefix.objects.filter(namespace=self.a, network="192.0.2.0", prefix_length=24).exists())
         prefix = Prefix.objects.get(namespace=self.a, network="192.0.2.0", prefix_length=24)
         self.assertEqual(prefix.vlan.vid, 1)
         self.assertEqual(IPAddressRange.objects.get().parent_id, prefix.pk)
 
     def test_ordinary_untagged_network_does_not_imply_vlan_one(self):
-        self.sync(self.source([self.network(vlan=None, vlan_enabled=False)]))
+        self._sync(self._source([self._network(vlan=None, vlan_enabled=False)]))
         self.assertFalse(VLAN.objects.exists())
         self.assertFalse(Prefix.objects.filter(namespace=self.a).exists())
         self.assertFalse(IPAddressRange.objects.exists())
 
     def test_collection_projects_configured_networks_before_native_sync(self):
         self.job.controller = SimpleNamespace(name="contract-controller", external_integration=self.integration)
-        source = self.adapter()
+        source = self._adapter()
         client = SimpleNamespace(
             get_sites=AsyncMock(return_value=[Site({"name": "default", "_id": "site-a"})]),
             get_devices=AsyncMock(return_value=[]),
-            _get_vlan_configuration=AsyncMock(return_value=([self.network()], [])),
+            _get_vlan_configuration=AsyncMock(return_value=([self._network()], [])),
             logout=AsyncMock(),
         )
         with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
             source.load("controller.example", 443, "reader", secrets.token_hex(8), True, 1)
         source.top_level = ("vlan", "network_prefix", "ip_address_range")
-        self.sync(source)
+        self._sync(source)
         self.assertTrue(Prefix.objects.filter(namespace=self.a, network="192.0.2.0", prefix_length=24).exists())
         prefix = Prefix.objects.get(namespace=self.a, network="192.0.2.0", prefix_length=24)
         self.assertEqual(IPAddressRange.objects.get().parent_id, prefix.pk)
@@ -162,8 +162,8 @@ class NativeNetworkGraphTests(TestCase):
 
     def test_existing_unbound_prefix_is_held_instead_of_implicitly_adopted(self):
         existing = Prefix.objects.create(namespace=self.a, prefix="192.0.2.0/24", type="network", status=self.status)
-        source = self.source([self.network()])
-        self.sync(source)
+        source = self._source([self._network()])
+        self._sync(source)
         existing.refresh_from_db()
         self.assertIsNone(existing.vlan_id)
         self.assertFalse(IPAddressRange.objects.exists())
@@ -174,7 +174,7 @@ class NativeNetworkGraphTests(TestCase):
     def test_reviewed_existing_prefix_binding_preserves_its_uuid(self):
         existing = Prefix.objects.create(namespace=self.a, prefix="192.0.2.0/24", type="network", status=self.status)
         self.bind(existing, f"lan:ipv4:{self.a.pk}:192.0.2.0/24")
-        self.sync(self.source([self.network()]))
+        self._sync(self._source([self._network()]))
         existing.refresh_from_db()
         self.assertEqual(Prefix.objects.filter(namespace=self.a).count(), 1)
         self.assertEqual(existing.vlan.vid, 20)
@@ -182,8 +182,8 @@ class NativeNetworkGraphTests(TestCase):
 
     def test_configured_prefix_does_not_duplicate_address_derived_prefix_and_namespace_isolated(self):
         Prefix.objects.create(namespace=self.b, prefix="192.0.2.0/24", type="network", status=self.status)
-        self.sync(self.source([self.network()]))
-        source = self.source([self.network()])
+        self._sync(self._source([self._network()]))
+        source = self._source([self._network()])
         interface = source.interface(id=uuid4(), label="eth0", device__id=uuid4(), type="other")
         async_to_sync(source._assign_ip)("192.0.2.10", "255.255.255.0", interface)
         self.assertEqual(source.get_all("prefix"), [])
@@ -194,36 +194,36 @@ class NativeNetworkGraphTests(TestCase):
         self.assertIsNone(Prefix.objects.get(namespace=self.b).vlan_id)
 
     def test_dhcp_endpoint_and_label_update_preserves_range_identity(self):
-        self.sync(self.source([self.network()]))
+        self._sync(self._source([self._network()]))
         pool = IPAddressRange.objects.get()
-        self.sync(self.source([self.network(name="Renamed", dhcpd_stop="192.0.2.150")]))
+        self._sync(self._source([self._network(name="Renamed", dhcpd_stop="192.0.2.150")]))
         pool.refresh_from_db()
         self.assertEqual(IPAddressRange.objects.count(), 1)
         self.assertEqual(str(pool.end_host), "192.0.2.150")
         self.assertEqual(pool.name, "Renamed DHCP")
 
     def test_omitted_subnet_or_pool_and_invalid_pool_preserve_last_known_records(self):
-        self.sync(self.source([self.network()]))
+        self._sync(self._source([self._network()]))
         prefix = Prefix.objects.get(namespace=self.a, network="192.0.2.0", prefix_length=24)
         pool = IPAddressRange.objects.get(parent=prefix)
         for changes in ({"ip_subnet": None}, {"dhcpd_start": None}, {"dhcpd_stop": "198.51.100.10"}):
             with self.subTest(changes=changes):
-                self.sync(self.source([self.network(**changes)]))
+                self._sync(self._source([self._network(**changes)]))
                 pool.refresh_from_db()
                 self.assertEqual(str(pool.end_host), "192.0.2.100")
                 self.assertEqual(pool.parent_id, prefix.pk)
 
     def test_protected_wan_is_not_a_lan_prefix_or_dhcp_pool(self):
-        rows = [self.network(purpose="wan", vlan=20, attr_no_delete=True)]
-        self.sync(self.source(rows))
+        rows = [self._network(purpose="wan", vlan=20, attr_no_delete=True)]
+        self._sync(self._source(rows))
         self.assertFalse(Prefix.objects.filter(namespace=self.a).exists())
         self.assertFalse(IPAddressRange.objects.exists())
 
     def test_changed_cidr_cannot_reparent_a_retained_pool(self):
-        self.sync(self.source([self.network()]))
+        self._sync(self._source([self._network()]))
         pool = IPAddressRange.objects.get()
         original_parent = pool.parent_id
-        self.sync(self.source([self.network(ip_subnet="192.0.2.1/25")]))
+        self._sync(self._source([self._network(ip_subnet="192.0.2.1/25")]))
         pool.refresh_from_db()
         self.assertEqual(pool.parent_id, original_parent)
         self.assertFalse(Prefix.objects.filter(namespace=self.a, prefix_length=25).exists())
@@ -233,34 +233,34 @@ class NativeNetworkGraphTests(TestCase):
         pool = IPAddressRange.objects.create(
             parent=parent, start_host="192.0.2.10", end_host="192.0.2.100", status=self.status
         )
-        source = self.source([self.network()])
-        self.sync(source)
+        source = self._source([self._network()])
+        self._sync(source)
         pool.refresh_from_db()
         self.assertEqual(pool.parent_id, parent.pk)
         self.assertFalse(Prefix.objects.filter(namespace=self.a, prefix_length=24).exists())
         self.assertTrue(any(row["reason"] == "identity-conflict" for row in source._held))
 
     def test_write_rechecks_ranges_created_after_preview(self):
-        source = self.source([self.network()])
+        source = self._source([self._network()])
         parent = Prefix.objects.create(namespace=self.a, prefix="192.0.0.0/16", type="network", status=self.status)
         pool = IPAddressRange.objects.create(
             parent=parent, start_host="192.0.2.10", end_host="192.0.2.100", status=self.status
         )
         with self.assertRaises(ObjectNotCreated):
-            self.sync(source, strict=True)
+            self._sync(source, strict=True)
         pool.refresh_from_db()
         self.assertEqual(pool.parent_id, parent.pk)
         self.assertFalse(Prefix.objects.filter(namespace=self.a, prefix_length=24).exists())
 
     def test_native_range_reparenting_is_rolled_back_if_precheck_is_raced(self):
-        source = self.source([self.network()])
+        source = self._source([self._network()])
         parent = Prefix.objects.create(namespace=self.a, prefix="192.0.0.0/16", type="network", status=self.status)
         pool = IPAddressRange.objects.create(
             parent=parent, start_host="192.0.2.10", end_host="192.0.2.100", status=self.status
         )
         with patch("nautobot_ssot_unifi.ssot._ipam._ranges_reparented_by", return_value=IPAddressRange.objects.none()):
             with self.assertRaises(ObjectNotCreated):
-                self.sync(source, strict=True)
+                self._sync(source, strict=True)
         pool.refresh_from_db()
         self.assertEqual(pool.parent_id, parent.pk)
         self.assertFalse(Prefix.objects.filter(namespace=self.a, prefix_length=24).exists())
@@ -276,7 +276,7 @@ class NativeNetworkGraphTests(TestCase):
                 resolver = AddressScopeResolver(
                     [{"namespace_id": str(ns.pk), "prefixes": prefixes} for ns, prefixes in scopes], self.a.name
                 )
-                source = self.source([self.network(dhcpd_start="192.0.2.80")], resolver)
+                source = self._source([self._network(dhcpd_start="192.0.2.80")], resolver)
                 self.assertEqual(source.get_all("network_prefix"), [])
                 self.assertEqual(source.get_all("ip_address_range"), [])
                 self.assertTrue(any(row["reason"] == "invalid-network" for row in source._held))
@@ -285,13 +285,13 @@ class NativeNetworkGraphTests(TestCase):
         resolver = AddressScopeResolver(
             [{"namespace_id": str(self.a.pk), "prefixes": ["192.0.2.0/25", "192.0.2.128/25"]}], self.a.name
         )
-        self.sync(self.source([self.network()], resolver))
+        self._sync(self._source([self._network()], resolver))
         self.assertEqual(IPAddressRange.objects.get().parent.namespace_id, self.a.pk)
 
     def test_reviewed_range_binding_does_not_depend_on_a_tag(self):
-        self.sync(self.source([self.network()]))
+        self._sync(self._source([self._network()]))
         pool = IPAddressRange.objects.get()
         pool.tags.remove(self.tag)
-        self.sync(self.source([self.network(dhcpd_stop="192.0.2.150")]))
+        self._sync(self._source([self._network(dhcpd_stop="192.0.2.150")]))
         pool.refresh_from_db()
         self.assertEqual(str(pool.end_host), "192.0.2.150")
