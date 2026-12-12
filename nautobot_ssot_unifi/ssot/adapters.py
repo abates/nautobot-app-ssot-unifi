@@ -29,7 +29,6 @@ from nautobot_ssot_unifi.ssot._vlans import (
     _membership_fields,
     _VlanHold,
     _wan_without_vlan,
-    _site_scopes,
 )
 
 from nautobot_ssot_unifi.unifi import Client
@@ -388,12 +387,10 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             )
         )
         sites = list(await self.client.get_sites())
-        scopes = {site.site_id: site.site_id for site in sites}
         if self.sync_vlans:
-            scopes = _site_scopes(sites, self.job._unifi_bindings.site_ids() | set(self.job._unifi_vlan_groups))
-            _included_sites(self.job._unifi_vlan_groups, list(scopes.values()))
+            _included_sites(self.job._unifi_vlan_groups, [site.site_id for site in sites])
         for site in sites:
-            site_id = scopes[site.site_id]
+            site_id = site.site_id
             site_name = site.name
             self.client.current_site = site_name
             if self.sync_vlans:
