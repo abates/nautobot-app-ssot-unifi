@@ -1,0 +1,2 @@
+Preserved newer native primary IP selections when UniFi supplied no management evidence.
+Restored native status fixtures after retained test databases were flushed.
