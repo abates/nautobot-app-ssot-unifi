@@ -9,10 +9,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from aiounifi.interfaces.connectivity import Connectivity
-from asgiref.sync import async_to_sync
-
 from aiounifi.models.device import Device as UnifiDevice
 from aiounifi.models.site import Site
+from asgiref.sync import async_to_sync
 
 from diffsync import Adapter
 from diffsync.exceptions import ObjectNotCreated, ObjectNotUpdated
@@ -37,14 +36,11 @@ class Snapshot(UnifiAdapterMixin, Adapter):
     top_level = ("device", "interface")
 
 
-class NativeBindingSyncTests(TestCase):
+class NativeBindingSyncTests(binding_metadata.BindingMetadataFixture, TestCase):
     """Verify identity and ownership through normal native sync callbacks."""
 
-    device_record = binding_metadata.NativeBindingMetadataTests.device_record
-    bind = binding_metadata.NativeBindingMetadataTests.bind
-
     def setUp(self):
-        binding_metadata.NativeBindingMetadataTests.setUp(self)
+        self.prepare_binding_fixture()
         platform = Platform.objects.create(name="Synthetic binding platform")
         controller = Controller.objects.create(name="Synthetic controller", location=self.location, status=self.status)
         group = ControllerManagedDeviceGroup.objects.create(name="default", controller=controller)
