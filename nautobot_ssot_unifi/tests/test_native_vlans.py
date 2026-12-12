@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
+from aiounifi.models.site import Site
 from asgiref.sync import async_to_sync
 from diffsync.exceptions import ObjectNotUpdated
 from django.contrib.contenttypes.models import ContentType
@@ -76,6 +77,46 @@ class NativeVlanTests(TestCase):
         source.sync_to(target, flags=UnifiDataSource().diffsync_flags)
         self.interface.refresh_from_db()
         return target
+
+    def test_normal_site_collection_and_sync_keep_equal_vids_in_exact_groups(self):
+        self.job.controller = SimpleNamespace(name="contract-controller", external_integration=self.integration)
+        self.job._unifi_vlan_groups = {"site-a": self.group.pk, "site-b": self.other.pk}
+        client = SimpleNamespace(
+            current_site="default",
+            get_sites=AsyncMock(
+                return_value=[Site({"_id": "site-a", "name": "default"}), Site({"_id": "site-b", "name": "second"})]
+            ),
+            get_devices=AsyncMock(return_value=[]),
+            logout=AsyncMock(),
+        )
+        selected = []
+
+        async def configuration():
+            selected.append(client.current_site)
+            return ([{"_id": "network-a", "name": "LAN", "vlan": 10}], [])
+
+        client._get_vlan_configuration = configuration
+        source = UnifiAdapter(
+            job=self.job,
+            controller_name="contract-controller",
+            default_location_type="contract-site",
+            default_location_name="contract-site",
+        )
+        source.top_level = ("vlan",)
+        with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
+            source.load(host="controller.example", port=443, username="", password=None, verify_cert=True, timeout=1)
+        self.assertEqual(selected, ["default", "second"])
+        self.assertFalse(VLAN.objects.exists())
+        self.sync(source)
+        self.assertEqual(
+            set(VLAN.objects.values_list("vid", "vlan_group_id")), {(10, self.group.pk), (10, self.other.pk)}
+        )
+        scopes = {
+            (record.value["site_id"], record.assigned_object.vlan_group_id)
+            for record in ObjectMetadata.objects.filter(assigned_object_type=ContentType.objects.get_for_model(VLAN))
+        }
+        self.assertEqual(scopes, {("site-a", self.group.pk), ("site-b", self.other.pk)})
+        client.logout.assert_awaited_once()
 
     def test_native_vlan_membership_preview_apply_repeat_and_explicit_clear(self):
         rows = [{"_id": "net-a", "name": "A", "vlan": 10}, {"_id": "net-b", "name": "B", "vlan": 20}]

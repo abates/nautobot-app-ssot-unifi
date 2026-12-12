@@ -20,6 +20,7 @@ def load_devices(adapter, devices):
     client = SimpleNamespace(
         get_sites=AsyncMock(return_value=[Site({"_id": "site-a", "name": "default"})]),
         get_devices=AsyncMock(return_value=list(devices)),
+        logout=AsyncMock(),
     )
     with (
         patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client),

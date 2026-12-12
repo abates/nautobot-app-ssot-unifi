@@ -26,7 +26,7 @@ class SiteRoutingTests(TestCase):
                 }
             ),
         ]
-        client = SimpleNamespace(current_site="default", get_sites=AsyncMock(return_value=sites))
+        client = SimpleNamespace(current_site="default", get_sites=AsyncMock(return_value=sites), logout=AsyncMock())
         selected = []
 
         async def get_devices():

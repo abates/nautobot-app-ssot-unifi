@@ -393,6 +393,7 @@ class NativeNamespaceTests(TestCase):
                             return_value=SimpleNamespace(
                                 get_sites=AsyncMock(side_effect=sites),
                                 get_devices=AsyncMock(side_effect=devices),
+                                logout=AsyncMock(),
                             ),
                         ),
                         patch("nautobot_ssot_unifi.jobs.fqdn_to_ip", return_value="192.0.2.1"),
