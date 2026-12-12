@@ -333,7 +333,14 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             verify_cert=verify_cert,
             timeout=timeout,
         )
-        await self._prepare_bindings()
+        try:
+            await self._prepare_bindings()
+            await self._load_sites()
+        finally:
+            await self.client.logout()
+
+    async def _load_sites(self):
+        """Load controller sites while the client session is open."""
         await self._info("Loading data from the Unifi Controller %s", self.job.controller)
         self.add(
             self.device_group(
