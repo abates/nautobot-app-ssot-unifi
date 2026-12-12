@@ -55,11 +55,7 @@ class UnifiDataSource(DataSource, Job):
         remote_url = controller.external_integration.remote_url
         url = urlparse(remote_url)
         if url.scheme not in ["http", "https"]:
-            raise ValidationError(
-                {
-                    "controller": f"Unifi SSoT requires either HTTP or HTTPS for the external integration, not {url.scheme} that is currently specified in the remote url {remote_url}"
-                }
-            )
+            raise ValidationError({"controller": "Unifi SSoT requires HTTP or HTTPS for the external integration."})
 
         try:
             secrets_group: SecretsGroup = controller.external_integration.secrets_group
