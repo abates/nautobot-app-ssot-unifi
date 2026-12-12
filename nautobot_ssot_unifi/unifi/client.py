@@ -1,6 +1,7 @@
 """The unifi client definition for SSoT."""
 
 from typing import Iterable, TYPE_CHECKING
+import logging
 
 import aiohttp
 
@@ -10,6 +11,14 @@ from aiounifi.models.configuration import Configuration as UnifiConfiguration
 if TYPE_CHECKING:
     from aiounifi.models.device import Device
     from aiounifi.models.site import Site
+
+
+def _drop_transport_debug(record):
+    """Suppress raw login, session-cookie, and response payload debug records."""
+    return record.levelno > logging.DEBUG
+
+
+logging.getLogger("aiounifi.interfaces.connectivity").addFilter(_drop_transport_debug)
 
 
 def require_login(method):
@@ -38,7 +47,7 @@ class Client:
 
     def __init__(
         self, host: str, username: str, password, port=443, verify_cert=True, timeout=30
-    ):  # pylint:disable=too-many-arguments
+    ):  # pylint:disable=too-many-arguments,too-many-positional-arguments
         """Create a new Unfi API client.
 
         Args:
