@@ -116,6 +116,12 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
                         if field in authoritative or (field == "unifi_ownership" and authoritative):
                             continue
                         setattr(retained, field, getattr(target, field))
+                retained = self.job._unifi_bindings.retained_primaries.get(obj.pk)
+                if retained is not None and diffsync_model._modelname == "device":
+                    target = self.get("device", str(obj.pk))
+                    for field in models.DeviceModel._attributes:
+                        if field.startswith("primary_ip"):
+                            setattr(retained, field, getattr(target, field))
             return
         if diffsync_model._modelname == "ip_address_to_interface":
             targets = self.job._unifi_bindings.targets("interface")
@@ -282,7 +288,8 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
 
     @sync_to_async
     def _retain_primaries(self, device):
-        """Project last-good values when the source provides no management evidence."""
+        """Keep absent source IP evidence from selecting a primary address."""
+        self.job._unifi_bindings.retained_primaries[device.id] = device
         native = (
             Device.objects.filter(pk=device.id)
             .select_related("primary_ip4__parent__namespace", "primary_ip6__parent__namespace")
