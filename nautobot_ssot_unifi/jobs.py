@@ -53,13 +53,12 @@ class UnifiDataSource(DataSource, Job):
         validated_data = super().validate_data(data, files)
         controller: Controller = validated_data["controller"]
         remote_url = controller.external_integration.remote_url
-        url = urlparse(remote_url)
+        try:
+            url = urlparse(remote_url)
+        except ValueError:
+            raise ValueError("Invalid URL for the controller's external integration.") from None
         if url.scheme not in ["http", "https"]:
-            raise ValidationError(
-                {
-                    "controller": f"Unifi SSoT requires either HTTP or HTTPS for the external integration, not {url.scheme} that is currently specified in the remote url {remote_url}"
-                }
-            )
+            raise ValidationError({"controller": "Unifi SSoT requires HTTP or HTTPS for the external integration."})
 
         try:
             secrets_group: SecretsGroup = controller.external_integration.secrets_group
@@ -115,7 +114,7 @@ class UnifiDataSource(DataSource, Job):
 
     def run(
         self, dryrun, debug, controller, default_location, location_type, *args, **kwargs
-    ):  # pylint: disable=arguments-differ,too-many-arguments,attribute-defined-outside-init
+    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
