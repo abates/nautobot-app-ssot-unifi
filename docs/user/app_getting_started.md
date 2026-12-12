@@ -154,3 +154,26 @@ Held or omitted source VLANs retain existing destination inventory.
 
 Preview the complete SSoT diff with Dryrun before you apply changes.
 Configured subnets, DHCP pools, and default VLAN interpretation are separate network graph features.
+
+## Import observed client IPv4 assignments
+
+Set `sync_client_ips` to true only when `sync_clients` and `sync_vlans` are true.
+The option defaults to false.
+It imports observed IPv4 addresses for matched physical and virtual machine interfaces.
+
+The JSON metadata type `UniFi client IP assignments` must exist for physical and virtual machine interfaces.
+Its records identify only assignment links created by this integration.
+Client observation metadata remains separate.
+
+The observed address must belong to the reported source network and one namespace across the entire subnet.
+Gateway, network, broadcast, multicast, loopback, link-local, and unspecified addresses are not client candidates.
+Conflicting address evidence produces a held item.
+
+An address change creates or reuses its replacement before deleting only assignment links recorded in this integration's metadata.
+Compatible existing links can be reused without becoming owned links.
+Missing or invalid address evidence retains the last-known assignment.
+Foreign claims, conflicting endpoints, protected assignment roles, and primary address protection prevent automatic replacement.
+Apply checks the current primary address under a lock before replacing a link.
+
+Use Dryrun to review address and assignment changes before apply.
+The feature retains IP address records when it replaces an owned assignment.
