@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
+from nautobot.ipam.models import Namespace
 from nautobot_ssot.jobs.base import DataSource
 
 from nautobot_ssot_unifi.jobs import UnifiDataSource
@@ -71,6 +72,7 @@ class HeldArtifactTests(TestCase):
                 controller,
                 None,
                 None,
+                namespace=Namespace(name="Global"),
             )
         self.assertTrue(job.create_file.called, "The native Job must publish its held artifact.")
         name, content = job.create_file.call_args.args
