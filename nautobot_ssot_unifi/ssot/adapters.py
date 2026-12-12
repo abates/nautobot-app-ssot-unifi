@@ -172,17 +172,17 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             self.add(site)
 
             for unifi_device in await self.client.get_devices():
-                unifi_info = self.job.hardware_models[unifi_device.model]
-                unifi_type = unifi_info["type"]
+                unifi_info = self.job.hardware_models.get(unifi_device.model, {})
+                unifi_type = unifi_device.type
                 if unifi_type == "usw":
-                    if "lite" in unifi_info["name"].lower():
+                    if "lite" in unifi_info.get("name", "").lower():
                         unifi_type = "usw_lite"
-                    elif "flex" in unifi_info["name"].lower():
+                    elif "flex" in unifi_info.get("name", "").lower():
                         unifi_type = "usw_flex"
 
                 device_type = self.device_type(
                     model=unifi_device.model,
-                    part_number=unifi_info["sku"],
+                    part_number=unifi_info.get("sku", ""),
                 )
                 _, created = self.get_or_add_model_instance(device_type)
                 if created:
@@ -200,14 +200,18 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 )
                 await self._debug("Adding device %s", device)
                 self.add(device)
-                for port in unifi_device.raw["port_table"]:
+                for port in unifi_device.port_table:
+                    media = port.get("media")
                     interface = self._create_interface(
                         device,
                         port["name"],
-                        UNIFI_SSOT_INTERFACE_TYPES[port.get("media", "other").lower()],
+                        UNIFI_SSOT_INTERFACE_TYPES.get(
+                            media.lower() if isinstance(media, str) else "other",
+                            UNIFI_SSOT_INTERFACE_TYPES["other"],
+                        ),
                         port["port_idx"],
                     )
-                    if "ip" in port:
+                    if port.get("ip") and port.get("netmask"):
                         await self._assign_ip(port["ip"], port["netmask"], interface)
                     else:
                         self.add(interface)
