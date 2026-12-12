@@ -163,8 +163,11 @@ class _BoundModelMixin:
         """Check requested wireless and VLAN field claims under the write lock."""
         if cls._modelname == "wireless_network":
             _claim_available(
-                target_id, adapter.job._unifi_bindings.integration_id,
-                lock=True, model=cls._model, paths=_CLAIM_PATHS["wirelessnetwork"],
+                target_id,
+                adapter.job._unifi_bindings.integration_id,
+                lock=True,
+                model=cls._model,
+                paths=_CLAIM_PATHS["wirelessnetwork"],
             )
             return
         if cls._modelname not in {"interface", "vlan"}:
@@ -184,7 +187,6 @@ class _BoundModelMixin:
             _claim_available(
                 target_id, adapter.job._unifi_bindings.integration_id, lock=True, model=cls._model, paths=paths
             )
-
 
     def delete(self):
         """This inventory increment never deletes a Device or Interface."""
@@ -612,6 +614,20 @@ class WirelessAssignmentModel(NautobotModel):
     controller_managed_device_group__name: str
     vlan__id: Optional[uuid.UUID] = None
 
+    @staticmethod
+    def _check_group(adapter, name):
+        if name != UNIFI_AP_GROUP:
+            raise _BindingHold("foreign-owner")
+        try:
+            return ControllerManagedDeviceGroup.objects.select_for_update().get(
+                name=name,
+                controller__name=adapter.job.controller.name,
+                controller__external_integration_id=adapter.job._unifi_bindings.integration_id,
+                tags__name=UNIFI_SSOT_TAG,
+            )
+        except ControllerManagedDeviceGroup.DoesNotExist:
+            raise _BindingHold("foreign-owner") from None
+
     @classmethod
     def create(cls, adapter, ids, attrs):
         """Assign only an SSID whose exact binding is rechecked inside the write."""
@@ -620,6 +636,7 @@ class WirelessAssignmentModel(NautobotModel):
             with transaction.atomic():
                 session.lock()
                 session.check("wirelessnetwork", ids["wireless_network__id"])
+                cls._check_group(adapter, ids["controller_managed_device_group__name"])
                 return super().create(adapter, ids, attrs)
         except _BindingHold as error:
             raise ObjectNotCreated(error.reason) from None
@@ -631,6 +648,7 @@ class WirelessAssignmentModel(NautobotModel):
             with transaction.atomic():
                 session.lock()
                 session.check("wirelessnetwork", self.wireless_network__id)
+                self._check_group(self.adapter, self.controller_managed_device_group__name)
                 return super().update(attrs)
         except _BindingHold as error:
             raise ObjectNotUpdated(error.reason) from None

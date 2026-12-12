@@ -1,16 +1,5 @@
 # Using the App
 
-This document describes common use-cases and scenarios for this App.
-
-## General Usage
-
-## Use-cases and common workflows
-
-## Screenshots
-
-!!! warning "Developer Note - Remove Me!"
-    Ideally captures every view exposed by the App. Should include a relevant dataset.
-
 ## Import configured wireless networks
 
 `sync_wireless` (default `false`, requires `sync_vlans`) reads each site's
@@ -18,6 +7,10 @@ wireless configuration with a GET-only request. The response also carries
 pre-shared keys and RADIUS secrets; the connector keeps only the listed fields
 below and discards the rest on receipt, so no secret reaches a cache, log, diff,
 or metadata record. `WirelessNetwork.secrets_group` is never set.
+
+The JSON metadata types **UniFi inventory ownership** and **UniFi source authentication**
+must allow `WirelessNetwork` objects. Ownership uses whole-object scope.
+Source authentication metadata uses only the `authentication` field scope.
 
 | Source fact | Native record |
 | --- | --- |
@@ -61,3 +54,6 @@ imported is held as `unresolved-network`.
 A held network or assignment keeps its last-known record. A network omitted
 from a complete report is retained. Turning `sync_wireless` off keeps APs in
 the access-points group and leaves wireless records unchanged.
+
+Assignment writes require the UniFi ownership tag on the AP group.
+The group must belong to the selected controller and external integration.

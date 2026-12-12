@@ -489,6 +489,9 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             site = self.site(name=site_name, location_type__name=location_type__name)
             await self._debug("Added site %s", site)
             self.add(site)
+            if self.sync_wireless:
+                wireless_rows = await self.client._get_wireless_configuration()
+                await self._load_wireless(site_id, site.name, wireless_rows, networks, len(sites) == 1)
 
             for unifi_device in await self.client.get_devices():
                 device_source_id = unifi_device.raw["_id"]

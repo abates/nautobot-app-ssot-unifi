@@ -168,7 +168,6 @@ class UnifiDataSource(DataSource, Job):
         namespace=None,
         address_scopes=None,
         sync_wireless=False,
-
         sync_vlans=False,
         vlan_groups=None,
         **kwargs,
