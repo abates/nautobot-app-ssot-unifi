@@ -1,5 +1,23 @@
 """Adapters for diffsync models between Unifi and Nautobot."""
 
+from nautobot_ssot_unifi.ssot._clients import (
+    _MAC as _CLIENT_MAC,
+    _ClientHold,
+    _bound_documents,
+    _client_facts,
+    _entry as _client_entry,
+    _instant,
+    _merge_entry as _merge_client_entry,
+    _observation as _client_observation,
+    _prerequisites as _client_prerequisites,
+    _read_observation as _read_client_observation,
+    _read_unresolved as _read_unresolved_clients,
+    _resolve as _resolve_client,
+    _source_time,
+    _unresolved_document,
+)
+from uuid import UUID
+from collections import Counter
 from typing import Any, Dict, List
 from diffsync import Adapter
 
@@ -80,6 +98,15 @@ class UnifiAdapterMixin:
             self.vm_client_ip = _VirtualClientIPModel
             self.top_level = self.top_level + ("client_ip", "vm_client_ip")
 
+    def _configure_clients(self, job):
+        """Include client observation models only when the Job enables them."""
+        self.sync_clients = getattr(job, "sync_clients", False) is True
+        if self.sync_clients:
+            self.client_observation = models.ClientObservationModel
+            self.vm_client_observation = models.VMClientObservationModel
+            self.unresolved_clients = models.UnresolvedClientsModel
+            self.top_level = self.top_level + ("client_observation", "vm_client_observation", "unresolved_clients")
+
 
 class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
     """Adapter to connect to Nautobot."""
@@ -91,6 +118,7 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
         super().__init__(*args, job=job, sync=sync, **kwargs)
         self._primary_ips = []
         self._configure_vlans(job)
+        self._configure_clients(job)
         self._configure_client_ips(job)
 
     def _load_objects(self, diffsync_model):
@@ -106,6 +134,17 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
         if hasattr(diffsync_model, "_binding_kind"):
             targets = self.job._unifi_bindings.targets(diffsync_model._binding_kind)
             for obj in diffsync_model._get_queryset().filter(pk__in=targets):
+                self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
+            return
+        if diffsync_model._modelname in {"client_observation", "vm_client_observation"}:
+            targets = [
+                pk for pk, proof in self.job._unifi_client_proofs.items() if proof["kind"] == diffsync_model._kind
+            ]
+            for obj in diffsync_model._get_queryset().filter(pk__in=targets):
+                self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
+            return
+        if diffsync_model._modelname == "unresolved_clients":
+            for obj in diffsync_model._get_queryset().filter(pk=self.job._unifi_bindings.integration_id):
                 self._load_single_object(obj, diffsync_model, diffsync_model.get_synced_attributes())
             return
         if diffsync_model._modelname in {"device", "interface", "vlan"}:
@@ -196,8 +235,13 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         self.default_location_type = default_location_type
         self.default_location_name = default_location_name
         self._held = []
+        self.job._unifi_client_proofs = {}
+        self.job._unifi_client_retire = {}
+        self._client_entries = []
+        self._client_reported = {}
         self.debug = kwargs.get("debug", False)
         self._configure_vlans(job)
+        self._configure_clients(job)
         self._configure_client_ips(job)
         self.namespace_name = namespace_name
         self.address_scope_resolver = address_scope_resolver or AddressScopeResolver(None, namespace_name)
@@ -208,6 +252,8 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
     @sync_to_async
     def _prepare_bindings(self):
         self.job._unifi_bindings = _BindingSession(self.job.controller.external_integration.pk)
+        if self.sync_clients:
+            _client_prerequisites()
         if self.sync_client_ips:
             from nautobot_ssot_unifi.ssot._client_ips import _prerequisites
 
@@ -363,6 +409,113 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         for field, value in fields.items():
             setattr(interface, field, [{"id": entry} for entry in value] if field == "tagged_vlans" else value)
 
+    @staticmethod
+    def _attachment_id(facts, attach):
+        """Resolve the reporting port/radio Interface; an unresolved radio keeps only the SSID."""
+        entry = attach.get(facts["device"], {})
+        if facts["kind"] == "wired":
+            target = entry.get("ports", {}).get(facts["port_idx"])
+            if target is None:
+                raise _ClientHold("unresolved-endpoint")
+            return target
+        radio = entry.get("radios", {}).get(facts.get("radio_name"))
+        if radio is None:
+            return None
+        target, band = radio
+        if facts.get("radio") is not None and band is not None and band != facts["radio"]:
+            return None
+        return target
+
+    def _client_model(self, kind):
+        return self.client_observation if kind == "interface" else self.vm_client_observation
+
+    @sync_to_async
+    def _load_clients(self, site_id, rows, networks, network_rows, devices, attach, *, current_site_id=None):
+        """Project one complete site report; nothing is written when collection raised before this."""
+        from nautobot.dcim.models import Interface
+        from nautobot.virtualization.models import VMInterface
+
+        session = self.job._unifi_bindings
+        vids = {key: None for key in networks}
+        for network in _networks(network_rows)[0]:
+            if networks.get(network["source_id"]) is not None:
+                vids[network["source_id"]] = network["vid"]
+        if any(not isinstance(row.get("mac"), str) or not _CLIENT_MAC.fullmatch(row["mac"]) for row in rows):
+            # An unidentifiable row cannot establish that an earlier client disappeared.
+            raise ValueError("Invalid UniFi client channel.")
+        if any(row.get("site_id") not in (None, site_id, current_site_id) for row in rows):
+            # Contradictory explicit site evidence makes the whole report untrustworthy for this
+            # site: nothing is stored and no absence is inferred. A missing site_id is not rejected.
+            raise ValueError("Invalid UniFi client channel.")
+        counts = Counter(row["mac"].lower() for row in rows)
+        reported = self._client_reported.setdefault(site_id, set())
+        for row in rows:
+            mac = row["mac"].lower()
+            if mac in reported:
+                continue
+            reported.add(mac)
+            if counts[mac] > 1:
+                # Conflicting rows for one MAC establish no single set of facts.
+                self._client_entries.append(
+                    _client_entry(site_id, mac, "ambiguous-binding", [], {}, vids, devices, networks)
+                )
+                continue
+            attachment_id = None
+            try:
+                facts = _client_facts(row, vids, devices)
+                attachment_id = self._attachment_id(facts, attach)
+                kind, target = _resolve_client(mac, session.integration_id, site_id)
+                model = Interface if kind == "interface" else VMInterface
+                previous = _read_client_observation(model, target, session.integration_id, site_id)
+                if previous is not None and _instant(previous["last_seen_at"]) > _source_time(facts["last_seen"]):
+                    raise _ClientHold("incomplete-membership")
+                vlan = row.get("vlan") if type(row.get("vlan")) is int else None
+                document = _client_observation(
+                    previous, session.integration_id, site_id, facts, attachment_id, networks[facts["network_id"]], vlan
+                )
+                self.job._unifi_client_proofs[target] = {"site_id": site_id, "kind": kind}
+                self.job._unifi_client_retire[(site_id, mac)] = (kind, target, document)
+                self.add(self._client_model(kind)(id=target, client_observations=document))
+            except _ClientHold as error:
+                self._client_entries.append(
+                    _client_entry(
+                        site_id, mac, error.reason, error.candidates, row, vids, devices, networks, attachment_id
+                    )
+                )
+
+    @sync_to_async
+    def _finalize_clients(self):
+        """Flip presence for omitted clients and publish the integration's unresolved record."""
+        session = self.job._unifi_bindings
+        integration_id = session.integration_id
+        collected = self._client_reported
+        previous = _read_unresolved_clients(integration_id)
+        prior = {(entry["site_id"], entry["mac"]): entry for entry in (previous or {}).get("clients", [])}
+        entries = [_merge_client_entry(prior.get((e["site_id"], e["mac"])), e) for e in self._client_entries]
+        for entry in (previous or {}).get("clients", []):
+            site, mac = entry["site_id"], entry["mac"]
+            if site not in collected:
+                entries.append(entry)
+            elif mac not in collected[site]:
+                entries.append({**entry, "presence": "not-observed"})
+        for kind, target, value in _bound_documents():
+            site = value["site_id"]
+            if (
+                value["integration_id"] != integration_id
+                or site not in collected
+                or value["mac"] in collected[site]
+                or value["presence"] != "observed"
+            ):
+                continue
+            document = _client_observation(value, integration_id, site, None, None, None, None)
+            self.job._unifi_client_proofs[target] = {"site_id": site, "kind": kind}
+            self.add(self._client_model(kind)(id=target, client_observations=document))
+        self.add(
+            self.unresolved_clients(
+                id=UUID(integration_id), unresolved_clients=_unresolved_document(integration_id, entries)
+            )
+        )
+
     @sync_to_async
     def _debug(self, *args, **kwargs):
         self.job.logger.debug(*args, **kwargs)
@@ -432,6 +585,8 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         try:
             await self._prepare_bindings()
             await self._load_sites()
+            if self.sync_clients:
+                await self._finalize_clients()
         finally:
             await self.client.logout()
 
@@ -452,7 +607,8 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         if self.sync_vlans:
             _included_sites(self.job._unifi_vlan_groups, list(scopes.values()))
         for site in sites:
-            site_id = scopes[site.site_id]
+            current_site_id = site.site_id
+            site_id = scopes[current_site_id]
             site_name = site.name
             self.client.current_site = site_name
             if self.sync_vlans:
@@ -471,7 +627,9 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             await self._debug("Added site %s", site)
             self.add(site)
 
-            for unifi_device in await self.client.get_devices():
+            devices = list(await self.client.get_devices())
+            attach = {}
+            for unifi_device in devices:
                 device_source_id = unifi_device.raw["_id"]
                 device_id = await self._target_id(
                     "device", site_id, device_source_id, {"name": unifi_device.name, "location__name": site.name}
@@ -543,6 +701,17 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                         port["port_idx"],
                         target_id,
                     )
+                    if self.sync_clients:
+                        entry = attach.setdefault(device_source_id, {"ports": {}, "radios": {}})
+                        radio_by_name = {
+                            row.get("name"): row.get("radio")
+                            for row in unifi_device.raw.get("radio_table", [])
+                            if isinstance(row, dict)
+                        }
+                        if port["port_idx"] is not None:
+                            entry["ports"][port["port_idx"]] = target_id
+                        if port["port_idx"] is None and port["name"] in radio_by_name:
+                            entry["radios"][port["name"]] = (target_id, radio_by_name[port["name"]])
                     if self.sync_vlans:
                         rows = [
                             row
@@ -593,3 +762,15 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                         device.primary_ip6__parent__namespace__name = self.address_scope_resolver.resolve(
                             str(ip_address.ip)
                         )
+
+            if self.sync_clients:
+                client_rows = await self.client._get_client_configuration()
+                await self._load_clients(
+                    site_id,
+                    client_rows,
+                    networks,
+                    network_rows,
+                    {device.raw["_id"]: device.raw for device in devices},
+                    attach,
+                    current_site_id=current_site_id,
+                )

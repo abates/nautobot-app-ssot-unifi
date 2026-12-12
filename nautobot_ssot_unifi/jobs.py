@@ -83,6 +83,12 @@ class UnifiDataSource(DataSource, Job):
         required=False,
     )
 
+    sync_clients = BooleanVar(
+        description="Import last-known client network and switch-port/AP attachment observations. Requires sync_vlans "
+        "and the UniFi client observation schema.",
+        default=False,
+    )
+
     class Meta:  # pylint: disable=too-few-public-methods
         """Meta data for Unifi."""
 
@@ -175,7 +181,7 @@ class UnifiDataSource(DataSource, Job):
         sync_clients=False,
         sync_client_ips=False,
         **kwargs,
-    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
+    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,too-many-locals,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
@@ -184,10 +190,15 @@ class UnifiDataSource(DataSource, Job):
             raise ValidationError({"sync_vlans": "Must be a boolean."})
         if not isinstance(sync_client_ips, bool):
             raise ValidationError({"sync_client_ips": "Must be a boolean."})
-        if sync_client_ips and not (sync_clients is True and sync_vlans):
-            raise ValidationError({"sync_client_ips": "Requires sync_clients and sync_vlans."})
         self.sync_client_ips = sync_client_ips
         self.sync_vlans = sync_vlans
+        if not isinstance(sync_clients, bool):
+            raise ValidationError({"sync_clients": "Must be a boolean."})
+        if sync_clients and not sync_vlans:
+            raise ValidationError({"sync_clients": "Requires sync_vlans for the network facts clients report."})
+        self.sync_clients = sync_clients
+        if sync_client_ips and not (sync_clients is True and sync_vlans):
+            raise ValidationError({"sync_client_ips": "Requires sync_clients and sync_vlans."})
         self.vlan_groups = vlan_groups
         self._unifi_vlan_groups = _group_bindings(vlan_groups) if sync_vlans else {}
         self.namespace = namespace if namespace is not None else Namespace.objects.get(name="Global")

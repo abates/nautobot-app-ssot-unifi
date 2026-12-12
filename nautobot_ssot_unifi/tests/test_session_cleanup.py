@@ -21,7 +21,11 @@ class SessionCleanupTests(TestCase):
 
     def setUp(self):
         self.adapter = UnifiAdapter(
-            job=SimpleNamespace(controller=SimpleNamespace(name="Controller"), logger=logging.getLogger(__name__)),
+            job=SimpleNamespace(
+                controller=SimpleNamespace(name="Controller"),
+                logger=logging.getLogger(__name__),
+                _unifi_bindings=SimpleNamespace(site_ids=set),
+            ),
             controller_name="Controller",
             default_location_type="Site",
             default_location_name="Main",
