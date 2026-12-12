@@ -4,6 +4,7 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import patch
 
 from nautobot_ssot_unifi.unifi.client import Client
+from nautobot_ssot_unifi.tests.test_wireless_facts import wlan
 
 
 class WirelessTransportTests(IsolatedAsyncioTestCase):
@@ -13,19 +14,7 @@ class WirelessTransportTests(IsolatedAsyncioTestCase):
         client = Client(host="controller.example", username="reader", password=None)
         client.logged_in = True
         requests = []
-        facts = {
-            "_id": "wlan-a",
-            "name": "Synthetic SSID",
-            "enabled": True,
-            "hide_ssid": False,
-            "security": "wpapsk",
-            "wpa_mode": "wpa2",
-            "wpa3_support": True,
-            "wpa3_transition": True,
-            "wpa3_enhanced_192": False,
-            "networkconf_id": "net-a",
-            "ap_group_mode": "all",
-        }
+        facts = wlan()
 
         async def response(request):
             requests.append((request.method, request.path, request.data))
@@ -39,7 +28,7 @@ class WirelessTransportTests(IsolatedAsyncioTestCase):
 
         try:
             with patch.object(client.api, "request", response):
-                rows = await client._get_wireless_configuration()
+                rows = await client._get_wireless_configuration()  # pylint: disable=protected-access
             self.assertEqual(requests, [("get", "/rest/wlanconf", None)])
             self.assertEqual(rows, [facts])
             self.assertNotIn("synthetic-secret", repr(rows))

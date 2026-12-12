@@ -157,6 +157,11 @@ class UnifiDataSource(DataSource, Job):
         self.target_adapter = adapters.UnifiNautobotAdapter(job=self, sync=self.sync)
         self.target_adapter.load()
 
+    @staticmethod
+    def _read_hardware_models():
+        with open(path.join(path.dirname(__file__), "hardware_models.csv"), encoding="utf-8") as csvfile:
+            return {record["model"]: record for record in csv.DictReader(csvfile)}
+
     def run(
         self,
         dryrun,
@@ -190,15 +195,11 @@ class UnifiDataSource(DataSource, Job):
         self.address_scope_resolver = AddressScopeResolver(address_scopes, self.namespace.name)
         self.default_location = default_location or controller.location
         self.default_location_type = location_type or self.default_location.location_type
-        self.hardware_models = {}
+        self.hardware_models = self._read_hardware_models()
         if self.debug:
             self.logger.setLevel(logging.DEBUG)
         else:
             self.logger.setLevel(logging.INFO)
-        with open(path.join(path.dirname(__file__), "hardware_models.csv"), encoding="utf-8") as csvfile:
-            reader = csv.DictReader(csvfile)
-            for record in reader:
-                self.hardware_models[record["model"]] = record
 
         try:
             super().run(dryrun=self.dryrun, *args, **kwargs)

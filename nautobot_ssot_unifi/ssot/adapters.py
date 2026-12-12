@@ -29,7 +29,6 @@ from nautobot_ssot_unifi.ssot._bindings import (
 from nautobot_ssot_unifi.ssot._ownership import _claim_available
 from nautobot_ssot_unifi.ssot._wireless import _read_source_authentication, _wireless_rows
 from nautobot_ssot_unifi.ssot.address_scopes import AddressScopeResolver
-from nautobot_ssot_unifi.ssot._ownership import _claim_available
 from nautobot_ssot_unifi.ssot._vlans import (
     _included_sites,
     _networks,
