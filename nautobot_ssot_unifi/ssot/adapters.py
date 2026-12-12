@@ -238,9 +238,9 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             site_id = site.site_id
             site_name = site.name
             self.client.site = site_name
+            location_type__name = self.default_location_type
             if site_name == "default":
                 site_name = self.default_location_name
-                location_type__name = self.default_location_type
             site = self.site(name=site_name, location_type__name=location_type__name)
             await self._debug("Added site %s", site)
             self.add(site)
