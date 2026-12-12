@@ -6,10 +6,10 @@
 # -------------------------------------------------------------------------------------
 # !!! USE CAUTION WHEN MODIFYING LINES BELOW
 
-# Accepts a desired Nautobot version as build argument, default to 2.0.0
-ARG NAUTOBOT_VER="2.4.0"
+# Accepts a desired Nautobot version as build argument, default to the supported minimum
+ARG NAUTOBOT_VER="3.2.4"
 
-# Accepts a desired Python version as build argument, default to 3.11
+# Accepts a desired Python version as build argument, default to 3.12
 ARG PYTHON_VER="3.12"
 
 # Retrieve published development image of Nautobot base which should include most CI dependencies
@@ -28,6 +28,7 @@ ENV INVOKE_NAUTOBOT_SSOT_UNIFI_LOCAL=true
 # Since this is only used for development and we don't ship this container, pinning Poetry back is not expressly necessary
 # We also don't need virtual environments in container
 RUN which poetry || curl -sSL https://install.python-poetry.org | python3 - && \
+    poetry self add "poetry-plugin-export>=1.9,<2" && \
     poetry config virtualenvs.create false
 
 # !!! USE CAUTION WHEN MODIFYING LINES ABOVE

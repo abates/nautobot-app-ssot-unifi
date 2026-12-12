@@ -16,6 +16,7 @@ from structlog import BoundLogger
 
 from nautobot_ssot_unifi.const import UNIFI_MAP, UNIFI_SSOT_INTERFACE_TYPES
 from nautobot_ssot_unifi.ssot import models
+from nautobot_ssot_unifi.ssot.interfaces import _interface_records
 
 from nautobot_ssot_unifi.unifi import Client
 
@@ -171,17 +172,17 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             self.add(site)
 
             for unifi_device in await self.client.get_devices():
-                unifi_info = self.job.hardware_models[unifi_device.model]
-                unifi_type = unifi_info["type"]
+                unifi_info = self.job.hardware_models.get(unifi_device.model, {})
+                unifi_type = unifi_device.type
                 if unifi_type == "usw":
-                    if "lite" in unifi_info["name"].lower():
+                    if "lite" in unifi_info.get("name", "").lower():
                         unifi_type = "usw_lite"
-                    elif "flex" in unifi_info["name"].lower():
+                    elif "flex" in unifi_info.get("name", "").lower():
                         unifi_type = "usw_flex"
 
                 device_type = self.device_type(
                     model=unifi_device.model,
-                    part_number=unifi_info["sku"],
+                    part_number=unifi_info.get("sku", ""),
                 )
                 _, created = self.get_or_add_model_instance(device_type)
                 if created:
@@ -199,14 +200,24 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 )
                 await self._debug("Adding device %s", device)
                 self.add(device)
-                for port in unifi_device.raw["port_table"]:
+                interfaces = _interface_records(unifi_device.raw)
+                config_network = unifi_device.raw["config_network"]
+                if (
+                    config_network
+                    and config_network["type"] == "static"
+                    and any(row["name"] == "mgmt" for row in interfaces)
+                ):
+                    # A source interface name alone cannot bind the controller's
+                    # device-level address to that interface.
+                    raise ValueError("Reported management interface conflicts with synthetic management interface.")
+                for port in interfaces:
                     interface = self._create_interface(
                         device,
                         port["name"],
-                        UNIFI_SSOT_INTERFACE_TYPES[port.get("media", "other").lower()],
+                        port["type"],
                         port["port_idx"],
                     )
-                    if "ip" in port:
+                    if port.get("ip") and port.get("netmask"):
                         await self._assign_ip(port["ip"], port["netmask"], interface)
                     else:
                         self.add(interface)
