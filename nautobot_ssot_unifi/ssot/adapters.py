@@ -125,7 +125,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         if created:
             await self._debug("Added prefix %s", prefix)
 
-        _, created = self.get_or_add_model_instance(
+        self.get_or_add_model_instance(
             self.ip_address(
                 host=str(ip_address.ip),
                 mask_length=ip_address.prefixlen,
@@ -133,13 +133,12 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 parent__prefix_length=ip_address.prefixlen,
             )
         )
-        if created:
-            self.add(interface)
-            assignment = self.ip_address_to_interface(
-                **{f"interface__{key}": value for key, value in interface.get_identifiers().items()},
-                ip_address__host=ip,
-            )
-            self.add(assignment)
+        self.add(interface)
+        assignment = self.ip_address_to_interface(
+            **{f"interface__{key}": value for key, value in interface.get_identifiers().items()},
+            ip_address__host=ip,
+        )
+        self.add(assignment)
         return ip_address
 
     @async_to_sync
