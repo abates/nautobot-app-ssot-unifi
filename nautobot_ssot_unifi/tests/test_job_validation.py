@@ -54,6 +54,26 @@ class JobValidationTests(TestCase):
                         self.assertNotIn(value, output)
                 get_secret.assert_not_called()
 
+    def test_malformed_url_values_are_absent_from_errors_and_logs(self):
+        """Keep parser errors safe without changing their exception type."""
+        for suffix in ("\uff0f", "\uff1a"):
+            with self.subTest(suffix=suffix):
+                integration = SimpleNamespace(
+                    remote_url=f"https://synthetic-user:synthetic-password@controller.invalid{suffix}",
+                )
+                data = {"controller": SimpleNamespace(external_integration=integration)}
+                with patch.object(DataSource, "validate_data", return_value=data):
+                    with self.assertRaises(ValueError) as raised:
+                        UnifiDataSource.validate_data({})
+                    with self.assertLogs("unifi-validation-test", level="ERROR") as captured:
+                        try:
+                            UnifiDataSource.validate_data({})
+                        except ValueError:
+                            logging.getLogger("unifi-validation-test").exception("Controller validation failed.")
+                for output in (str(raised.exception), repr(raised.exception), *captured.output):
+                    for value in ("synthetic-user", "synthetic-password", "controller.invalid"):
+                        self.assertNotIn(value, output)
+
     def test_http_schemes_keep_validated_data_and_secret_checks(self):
         """Return validated data and require both HTTP secrets as before."""
         for scheme in ("http", "https"):

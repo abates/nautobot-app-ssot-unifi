@@ -1,1 +1,1 @@
-Removed controller URL values from validation errors for unsupported URL schemes.
+Removed controller URL values from validation and URL parsing errors.

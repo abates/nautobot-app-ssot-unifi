@@ -53,7 +53,10 @@ class UnifiDataSource(DataSource, Job):
         validated_data = super().validate_data(data, files)
         controller: Controller = validated_data["controller"]
         remote_url = controller.external_integration.remote_url
-        url = urlparse(remote_url)
+        try:
+            url = urlparse(remote_url)
+        except ValueError:
+            raise ValueError("Invalid URL for the controller's external integration.") from None
         if url.scheme not in ["http", "https"]:
             raise ValidationError({"controller": "Unifi SSoT requires HTTP or HTTPS for the external integration."})
 
