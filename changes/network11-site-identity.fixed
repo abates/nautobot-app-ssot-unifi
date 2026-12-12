@@ -1,1 +1,1 @@
-Resolved UniFi Network 11 site UUIDs to existing legacy site scopes.
+Preserved device and interface bindings when UniFi Network 11 changes site IDs.
