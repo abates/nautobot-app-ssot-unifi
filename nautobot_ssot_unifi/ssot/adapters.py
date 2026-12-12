@@ -96,6 +96,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         self.controller_name = controller_name
         self.default_location_type = default_location_type
         self.default_location_name = default_location_name
+        self._held = []
         self.debug = kwargs.get("debug", False)
 
     @sync_to_async

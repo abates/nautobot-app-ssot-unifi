@@ -18,6 +18,7 @@ from netutils.dns import fqdn_to_ip
 from nautobot_ssot.jobs.base import DataSource
 
 from nautobot_ssot_unifi.ssot import adapters
+from nautobot_ssot_unifi.ssot._held import _publish_held
 
 name = "Unifi SSoT"  # pylint: disable=invalid-name
 
@@ -132,7 +133,11 @@ class UnifiDataSource(DataSource, Job):
             for record in reader:
                 self.hardware_models[record["model"]] = record
 
-        super().run(dryrun=self.dryrun, *args, **kwargs)
+        try:
+            super().run(dryrun=self.dryrun, *args, **kwargs)
+        finally:
+            if getattr(self, "source_adapter", None) is not None:
+                _publish_held(self)
 
 
 register_jobs(UnifiDataSource)
