@@ -69,7 +69,10 @@ class UnifiDataSource(DataSource, Job):
         required=False,
     )
 
-    sync_vlans = BooleanVar(description="Import site-scoped VLANs and effective interface membership.", default=False)
+    sync_vlans = BooleanVar(
+        description="Import site-scoped VLANs, configured IPv4 subnets, DHCP pools, and verified interface membership.",
+        default=False,
+    )
     vlan_groups = JSONVar(
         description="Optional entries with site_id and existing vlan_group_id UUID; one group per source site.",
         required=False,
