@@ -73,6 +73,7 @@ class HeldArtifactTests(TestCase):
                 None,
                 None,
                 namespace=Namespace(name="Global"),
+                sync_firmware=True,
             )
         self.assertTrue(job.create_file.called, "The native Job must publish its held artifact.")
         name, content = job.create_file.call_args.args

@@ -33,7 +33,7 @@ from nautobot.dcim.models import (
 )
 from nautobot.extras.management import populate_status_choices
 from nautobot.extras.models import ExternalIntegration, JobResult, MetadataType, ObjectMetadata, Role, Status, Tag
-from nautobot.ipam.models import Namespace
+from nautobot.ipam.models import IPAddress, IPAddressToInterface, Namespace, Prefix
 
 from nautobot_ssot_unifi.const import UNIFI_MANUFACTURER, UNIFI_MAP, UNIFI_SSOT_TAG
 from nautobot_ssot_unifi.jobs import UnifiDataSource
@@ -313,9 +313,7 @@ class NativeFirmwareTests(TestCase):
             before_claim,
         )
 
-    def run_job(
-        self, version, *, dryrun=False, device_name=None, before_target=None, include_device=True, enabled=True
-    ):
+    def run_job(self, version, **scenario):
         """Run the normal Job with a synthetic controller and real native adapters."""
         user, _ = get_user_model().objects.get_or_create(username="synthetic-firmware-user")
         job = UnifiDataSource()
@@ -334,7 +332,7 @@ class NativeFirmwareTests(TestCase):
         )
         raw = {
             "_id": "device-a",
-            "name": device_name or self.device.name,
+            "name": scenario.get("device_name") or self.device.name,
             "model": self.device.device_type.model,
             "type": "uap",
             "serial": "",
@@ -343,14 +341,14 @@ class NativeFirmwareTests(TestCase):
         }
         client = SimpleNamespace(
             get_sites=AsyncMock(return_value=[Site({"_id": "site-a", "name": "default"})]),
-            get_devices=AsyncMock(return_value=[UnifiDevice(raw)] if include_device else []),
+            get_devices=AsyncMock(return_value=[UnifiDevice(raw)] if scenario.get("include_device", True) else []),
             logout=AsyncMock(),
         )
         original_load = UnifiDataSource.load_target_adapter
 
         def load_target(instance):
-            if before_target is not None:
-                before_target()
+            if scenario.get("before_target") is not None:
+                scenario["before_target"]()
             original_load(instance)
 
         configuration = structlog.get_config()
@@ -361,9 +359,11 @@ class NativeFirmwareTests(TestCase):
                 patch.dict(UNIFI_MAP, {"uap": {"platform": self.device.platform.name, "role": self.device.role.name}}),
                 patch.object(UnifiDataSource, "load_target_adapter", load_target),
             ):
-                options = {} if enabled is None else {"sync_firmware": enabled}
+                options = (
+                    {} if scenario.get("enabled", True) is None else {"sync_firmware": scenario.get("enabled", True)}
+                )
                 job.run(
-                    dryrun=dryrun,
+                    dryrun=scenario.get("dryrun", False),
                     debug=False,
                     controller=controller,
                     default_location=None,
@@ -473,3 +473,22 @@ class NativeFirmwareTests(TestCase):
             assigned_object_id=self.device.pk, metadata_type__name="UniFi inventory ownership"
         )
         self.assertEqual(claim.value["field_paths"], [])
+
+    def test_normal_firmware_job_keeps_a_newer_primary_without_source_ip_evidence(self):
+        namespace, _ = Namespace.objects.get_or_create(name="Global")
+        parent = Prefix.objects.create(namespace=namespace, prefix="203.0.113.0/24", type="network", status=self.status)
+        parent.tags.add(self.tag)
+        previous = IPAddress.objects.create(parent=parent, address="203.0.113.10/24", status=self.status)
+        current = IPAddress.objects.create(parent=parent, address="203.0.113.20/24", status=self.status)
+        for address in (previous, current):
+            address.tags.add(self.tag)
+            IPAddressToInterface.objects.create(ip_address=address, interface=self.interface)
+        self.device.primary_ip4 = previous
+        self.device.validated_save()
+
+        def change_native():
+            Device.objects.filter(pk=self.device.pk).update(primary_ip4=current)
+
+        self.run_job("7.5.0", before_target=change_native)
+        self.assertEqual(self.device.software_version.version, "7.5.0")
+        self.assertEqual(self.device.primary_ip4_id, current.pk)
