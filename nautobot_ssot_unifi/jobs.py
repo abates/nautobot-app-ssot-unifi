@@ -68,6 +68,10 @@ class UnifiDataSource(DataSource, Job):
         required=False,
     )
 
+    sync_neighbors = BooleanVar(
+        description="Import last-known interface neighbor observations, not physical cables.", default=False
+    )
+
     class Meta:  # pylint: disable=too-few-public-methods
         """Meta data for Unifi."""
 
@@ -155,12 +159,16 @@ class UnifiDataSource(DataSource, Job):
         *args,
         namespace=None,
         address_scopes=None,
+        sync_neighbors=False,
         **kwargs,
     ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
         self.controller = controller
+        if not isinstance(sync_neighbors, bool):
+            raise ValueError("UniFi inventory opt-ins must be booleans.")
+        self.sync_neighbors = sync_neighbors
         self.namespace = namespace if namespace is not None else Namespace.objects.get(name="Global")
         self.address_scope_resolver = AddressScopeResolver(address_scopes, self.namespace.name)
         self.default_location = default_location or controller.location

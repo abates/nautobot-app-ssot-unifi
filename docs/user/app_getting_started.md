@@ -114,3 +114,55 @@ Missing source objects remain in Nautobot.
 The job writes `unifi-held.json` with the approved held-report schema.
 The report includes closed reason codes and source identities for enabled dependent features.
 It excludes site IDs, source configuration, and exception messages.
+
+
+## Import neighbor observations
+
+Set `sync_neighbors` to `true` to import neighbor observations for bound, physical interfaces.
+The default is `false`.
+The connector keeps the source read-only.
+It does not create `Cable` records.
+
+Prepare this schema in your deployment configuration before you enable the option:
+
+| Object | Required configuration |
+| --- | --- |
+| MetadataType | Name: `UniFi neighbor observations`; data type: `json`; content type: Interface. |
+| Relationship | Key: `unifi_observed_neighbor`; type: `symmetric-many-to-many`; both content types: Interface. |
+
+Use a relationship label that identifies the records as last-known observations.
+The job checks the schema before it collects inventory.
+
+The connector matches endpoints through exact source bindings.
+A source MAC address and port identifier must identify one bound device and physical interface.
+Interface names, native MAC addresses, and passive cable paths do not establish a match.
+
+Each report must have valid `state`, `last_seen`, and `next_heartbeat_at` fields.
+The source sample must be newer than the preceding complete collection.
+The collection time must be inside the source heartbeat interval.
+Incomplete LLDP or uplink evidence keeps the preceding observation.
+Contradictory aliases, unresolved peers, and unsupported endpoints produce held records.
+
+Nautobot supplies Object Metadata, relationships, and SSoT history.
+The connector defines the JSON observation fields:
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | Version of the observation format. |
+| `integration_id`, `site_id` | Source scope. |
+| `last_complete_collection_at` | Time of the last complete collection. |
+| `peers[].peer_interface_id` | UUID of the observed interface. |
+| `peers[].evidence` | Reported LLDP or wired-uplink evidence. |
+| `peers[].first_observed_at`, `last_observed_at` | First and latest positive observations. |
+| `peers[].last_checked_at` | Latest complete check of that peer. |
+| `peers[].presence` | `observed` or `not-observed` in the latest complete report. |
+
+A complete report can mark a preceding peer `not-observed`.
+The job keeps that peer's relationship and earlier observation times.
+A later positive report updates the same record.
+Use Object Metadata to check presence and observation times.
+A retained relationship does not prove a current physical connection.
+
+The job saves each reporter's metadata and relationships in one transaction.
+A failure rolls back that reporter's changes.
+The job keeps successful changes from other reporters.

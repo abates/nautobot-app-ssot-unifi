@@ -1,5 +1,8 @@
 """Check source session cleanup without a live controller."""
 
+# Lifecycle tests keep their minimal controller fixture separate from routing tests.
+# pylint: disable=duplicate-code
+
 import asyncio
 import logging
 from types import SimpleNamespace
@@ -17,6 +20,9 @@ class SessionCleanupTests(TestCase):
     """Close the real HTTP session after successful and failed source reads."""
 
     def setUp(self):
+        schema = patch.object(UnifiAdapter, "_prepare_bindings", AsyncMock())
+        schema.start()
+        self.addCleanup(schema.stop)
         self.adapter = UnifiAdapter(
             job=SimpleNamespace(controller=SimpleNamespace(name="Controller"), logger=logging.getLogger(__name__)),
             controller_name="Controller",
@@ -35,9 +41,9 @@ class SessionCleanupTests(TestCase):
         )
 
     def test_session_closes_after_success(self):
-        with patch.object(Client, "get_sites", AsyncMock(return_value=[Site({"name": "default"})])), patch.object(
-            Client, "get_devices", AsyncMock(return_value=[])
-        ):
+        with patch.object(
+            Client, "get_sites", AsyncMock(return_value=[Site({"_id": "site-a", "name": "default"})])
+        ), patch.object(Client, "get_devices", AsyncMock(return_value=[])):
             self.load()
 
         self.assertEqual(self.adapter.get("site", "Main").location_type__name, "Site")
@@ -60,9 +66,9 @@ class SessionCleanupTests(TestCase):
 
     def test_session_closes_when_device_read_fails(self):
         error = RuntimeError("device read failed")
-        with patch.object(Client, "get_sites", AsyncMock(return_value=[Site({"name": "default"})])), patch.object(
-            Client, "get_devices", AsyncMock(side_effect=error)
-        ):
+        with patch.object(
+            Client, "get_sites", AsyncMock(return_value=[Site({"_id": "site-a", "name": "default"})])
+        ), patch.object(Client, "get_devices", AsyncMock(side_effect=error)):
             with self.assertRaises(RuntimeError) as raised:
                 self.load()
 

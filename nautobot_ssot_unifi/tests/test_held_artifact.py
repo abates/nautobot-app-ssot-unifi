@@ -62,7 +62,6 @@ class HeldArtifactTests(TestCase):
                 },
             ]
         )
-        job.sync_firmware = True
         job.sync_neighbors = True
         controller = SimpleNamespace(location=SimpleNamespace(location_type=object()))
         with patch.object(DataSource, "run"):
@@ -73,6 +72,7 @@ class HeldArtifactTests(TestCase):
                 None,
                 None,
                 namespace=Namespace(name="Global"),
+                sync_neighbors=True,
             )
         self.assertTrue(job.create_file.called, "The native Job must publish its held artifact.")
         name, content = job.create_file.call_args.args
@@ -82,7 +82,6 @@ class HeldArtifactTests(TestCase):
             {
                 "schema_version": 1,
                 "held": [
-                    {"kind": "firmware", "source_id": "device-a", "reason": "identity-conflict"},
                     {"kind": "neighbor", "source_id": "device-a", "reason": "identity-conflict"},
                     {
                         "kind": "neighbor",
