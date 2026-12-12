@@ -1,0 +1,1 @@
+Fixed TLS certificate and hostname verification for UniFi controller connections.

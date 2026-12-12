@@ -13,8 +13,6 @@ from nautobot.dcim.models import Controller, LocationType, Location
 from nautobot.extras.models import ExternalIntegration, SecretsGroup, SecretsGroupAssociation
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
 
-from netutils.dns import fqdn_to_ip
-
 from nautobot_ssot.jobs.base import DataSource
 
 from nautobot_ssot_unifi.ssot import adapters
@@ -100,7 +98,7 @@ class UnifiDataSource(DataSource, Job):
             default_location_name=default_location_name,
         )
         self.source_adapter.load(
-            host=fqdn_to_ip(url.hostname),
+            host=url.hostname,
             port=(url.port or 443),
             username=username,
             password=password,
@@ -115,7 +113,7 @@ class UnifiDataSource(DataSource, Job):
 
     def run(
         self, dryrun, debug, controller, default_location, location_type, *args, **kwargs
-    ):  # pylint: disable=arguments-differ,too-many-arguments,attribute-defined-outside-init
+    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug
