@@ -25,11 +25,14 @@ class SiteLocationTypeTests(TestCase):
     def load_sites(self, site_names):
         """Load site names through a mocked client without an HTTP session."""
         client = SimpleNamespace(
-            get_sites=AsyncMock(return_value=[Site({"name": name}) for name in site_names]),
+            get_sites=AsyncMock(return_value=[Site({"_id": "site-" + name, "name": name}) for name in site_names]),
             get_devices=AsyncMock(return_value=[]),
             logout=AsyncMock(),
         )
-        with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
+        with (
+            patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client),
+            patch.object(UnifiAdapter, "_prepare_bindings", AsyncMock()),
+        ):
             self.adapter.load(
                 host="controller.example",
                 port=443,

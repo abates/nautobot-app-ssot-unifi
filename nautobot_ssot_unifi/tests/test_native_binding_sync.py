@@ -3,9 +3,13 @@
 # The tests exercise private binding sessions through native synchronization.
 # pylint: disable=protected-access
 
+import json
 import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
+
+from aiounifi.interfaces.connectivity import Connectivity
+from asgiref.sync import async_to_sync
 
 from aiounifi.models.device import Device as UnifiDevice
 from aiounifi.models.site import Site
@@ -187,3 +191,77 @@ class NativeBindingSyncTests(TestCase):
         self.assertEqual(self.device.name, "Renamed collected device")
         self.assertEqual(self.interface.label, "Renamed collected port")
         self.assertEqual(Device.objects.filter(pk=self.device.pk).count(), 1)
+
+    def test_two_site_http_collection_keeps_exact_site_and_device_keys(self):
+        self.controller.external_integration_id = self.integration.pk
+        self.controller.save()
+        source = UnifiAdapter(
+            job=self.job,
+            controller_name=self.controller.name,
+            default_location_name=self.location.name,
+            default_location_type=self.location.location_type.name,
+        )
+        paths = []
+
+        async def http_request(_connectivity, _method, url, *_args, **_kwargs):
+            path = url.split("controller.example:443", 1)[-1]
+            if path.endswith("/self/sites"):
+                data = [
+                    {"_id": "site-b", "name": "workshop"},
+                    {"_id": "site-a", "name": "default"},
+                ]
+            elif path.endswith("/stat/device"):
+                paths.append(path)
+                site = "workshop" if "/s/workshop/" in path else "default"
+                data = [
+                    {
+                        "_id": "device-" + site,
+                        "mac": "synthetic-" + site,
+                        "name": "Synthetic " + site,
+                        "type": "uap",
+                        "model": "TEST",
+                        "serial": "synthetic",
+                        "config_network": {"type": "dhcp"},
+                        "port_table": [{"name": "Port 1", "port_idx": 1, "media": "GE"}],
+                    }
+                ]
+            elif path.endswith(("/stat/sta", "/login")) or path in ("", "/"):
+                data = []
+            else:
+                raise AssertionError("Unexpected synthetic HTTP request")
+            response = SimpleNamespace(status=200, content_type="application/json", headers={})
+            return response, json.dumps({"meta": {"rc": "ok"}, "data": data}).encode()
+
+        try:
+            with patch.object(Connectivity, "_request", http_request):
+                source.load(
+                    host="controller.example", port=443, username="", password=None, verify_cert=True, timeout=1
+                )
+        finally:
+            if hasattr(source, "client"):
+                async_to_sync(source.client.logout)()
+        self.assertEqual(
+            paths,
+            [
+                "/proxy/network/api/s/workshop/stat/device",
+                "/proxy/network/api/s/default/stat/device",
+            ],
+        )
+        documents = self.job._unifi_bindings.documents
+        device_keys = sorted(
+            (row["integration_id"], row["site_id"], row["source_object_id"])
+            for (kind, _target), row in documents.items()
+            if kind == "device"
+        )
+        self.assertEqual(
+            device_keys,
+            [
+                (INTEGRATION, "site-a", "device-default"),
+                (INTEGRATION, "site-b", "device-workshop"),
+            ],
+        )
+        self.assertEqual(len(source.get_all("device")), 2)
+        self.assertEqual(len(source.get_all("interface")), 2)
+        self.assertEqual(
+            {row.location_type__name for row in source.get_all("site")}, {self.location.location_type.name}
+        )
