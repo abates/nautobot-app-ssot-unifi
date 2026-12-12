@@ -1,15 +1,13 @@
 """Load synthetic hardware records without a controller or database."""
 
 import logging
-import secrets
 from types import SimpleNamespace
 from unittest import TestCase
-from unittest.mock import AsyncMock, patch
 
 from aiounifi.models.device import Device
-from aiounifi.models.site import Site
 
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapter
+from nautobot_ssot_unifi.tests.source_fixtures import load_devices
 
 
 class HardwareTests(TestCase):
@@ -45,19 +43,7 @@ class HardwareTests(TestCase):
 
     def load(self, *devices):
         """Replace network access with synthetic records."""
-        client = SimpleNamespace(
-            get_sites=AsyncMock(return_value=[Site({"name": "default"})]),
-            get_devices=AsyncMock(return_value=list(devices)),
-        )
-        with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
-            self.adapter.load(
-                host="controller.example",
-                port=443,
-                username="reader",
-                password=secrets.token_hex(8),
-                verify_cert=True,
-                timeout=1,
-            )
+        load_devices(self.adapter, devices)
 
     def test_missing_catalog_models_use_source_categories(self):
         categories = [("uap", "Access-Point"), ("usw", "Switch"), ("udm", "Firewall"), ("umbb", "Modem")]
