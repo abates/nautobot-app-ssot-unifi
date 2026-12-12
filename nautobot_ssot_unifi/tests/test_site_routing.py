@@ -33,7 +33,11 @@ class SiteRoutingTests(TestCase):
             return []
 
         client.get_devices = get_devices
-        job = SimpleNamespace(controller=SimpleNamespace(name="Controller"), logger=logging.getLogger(__name__))
+        job = SimpleNamespace(
+            controller=SimpleNamespace(name="Controller"),
+            logger=logging.getLogger(__name__),
+            _unifi_bindings=SimpleNamespace(site_ids=set),
+        )
         adapter = UnifiAdapter(
             job=job, controller_name="Controller", default_location_type="Site", default_location_name="Home"
         )

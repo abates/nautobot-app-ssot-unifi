@@ -18,11 +18,12 @@ from nautobot_ssot_unifi.const import UNIFI_MAP
 from nautobot_ssot_unifi.jobs import UnifiDataSource
 from nautobot_ssot_unifi.ssot._bindings import _interface_id
 from nautobot_ssot_unifi.ssot.adapters import UnifiAdapter
+from nautobot_ssot_unifi.tests import test_native_binding_metadata as binding_fixture
 from nautobot_ssot_unifi.tests import test_native_binding_sync as fixtures
 from nautobot_ssot_unifi.tests.test_site_identity import CURRENT, LEGACY, SECOND
 
 
-class NativeSiteIdentityTests(TestCase):
+class NativeSiteIdentityTests(binding_fixture.BindingMetadataFixture, TestCase):
     """Keep ownership and native inventory across Network 11 site upgrades."""
 
     controller: Controller
@@ -34,8 +35,6 @@ class NativeSiteIdentityTests(TestCase):
     metadata_type: MetadataType
     role: Role
 
-    device_record = fixtures.NativeBindingSyncTests.device_record
-    bind = fixtures.NativeBindingSyncTests.bind
     target = fixtures.NativeBindingSyncTests.target
 
     def setUp(self):
