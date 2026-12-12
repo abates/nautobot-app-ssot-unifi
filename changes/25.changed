@@ -1,0 +1,2 @@
+Added support for Nautobot 3.2 and SSoT 4.6.
+Updated the development environment and CI to test the supported runtime.
