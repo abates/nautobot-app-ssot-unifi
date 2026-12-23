@@ -91,7 +91,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             default_location_name (str): The name of the location to use when the Unifi site is `default`.
             **kwargs: Additional keyword arguments needed by the parent DiffSync adapter.
         """
-        super(*args, **kwargs).__init__()
+        super().__init__(*args, **kwargs)
         self.job = job
         self.controller_name = controller_name
         self.default_location_type = default_location_type

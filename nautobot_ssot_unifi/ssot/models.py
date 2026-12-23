@@ -85,8 +85,16 @@ class SiteModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
     status_id: uuid.UUID = None
     location_type__name: str = ""
 
+    def update(self, attrs):
+        """Apply the default location type only when the location is first created.
 
-class DeviceTypeModel(UnifiModelMixin, NautobotModel):
+        An existing location (whether already tracked by this integration or
+        adopted by name via `UnifiModelMixin.create`) keeps whatever location
+        type it already has; only a brand-new location gets the configured
+        default.
+        """
+        attrs.pop("location_type__name", None)
+        return super().update(attrs)
     """DeviceType model."""
 
     _model = DeviceType
