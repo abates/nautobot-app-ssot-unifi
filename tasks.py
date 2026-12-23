@@ -191,7 +191,7 @@ def build(context, force_rm=False, cache=True):
     if force_rm:
         command += " --force-rm"
 
-    print(f"Building Nautobot with Python {context.nautobot_ssot_unifi.python_ver}...")
+    print(f"Building Nautobot...")
     docker_compose(context, command)
 
 

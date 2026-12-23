@@ -1,14 +1,16 @@
-[tool.poetry]
+[project]
 name = "nautobot-ssot-unifi"
 version = "1.0.4"
 description = "Nautobot SSoT integration for Ubiquiti Unifi."
-authors = ["Andrew Bates <abates@omeganetserv.com>"]
-license = "Apache-2.0"
+authors = [{ name = "Andrew Bates", email = "abates@omeganetserv.com" }]
+requires-python = ">=3.12,<3.15"
 readme = "README.md"
-homepage = "https://github.com/abates/nautobot-app-ssot-unifi"
-repository = "https://github.com/abates/nautobot-app-ssot-unifi"
-documentation = "https://docs.nautobot.com/projects/nautobot-ssot-unifi/en/latest/"
-keywords = ["nautobot", "nautobot-app", "nautobot-plugin"]
+license = "Apache-2.0"
+keywords = [
+    "nautobot",
+    "nautobot-app",
+    "nautobot-plugin",
+]
 classifiers = [
     "Intended Audience :: Developers",
     "Development Status :: 5 - Production/Stable",
@@ -17,118 +19,66 @@ classifiers = [
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
 ]
-packages = [
-    { include = "nautobot_ssot_unifi" },
-]
-include = [
-    # Poetry by default will exclude files that are in .gitignore
-    "nautobot_ssot_unifi/static/nautobot_ssot_unifi/docs/**/*",
-]
-
-[tool.poetry.dependencies]
-python = ">=3.12,<3.13"
-# Used for local development
-nautobot = "^2.3.0"
-nautobot-ssot = "^3.3.0"
-napalm-unifi = "*"
-aiounifi = "*"
-
-[tool.poetry.group.dev.dependencies]
-bandit = "*"
-black = "*"
-coverage = "*"
-django-debug-toolbar = "*"
-flake8 = "*"
-invoke = "*"
-ipython = "*"
-pylint = ">=3.3,<4.0"
-pylint-django = "*"
-pylint-nautobot = ">=0.4.3,<1.0"
-ruff = "*"
-yamllint = "*"
-toml = "*"
-Markdown = "*"
-# Render custom markdown for version added/changed/remove notes
-markdown-version-annotations = "1.0.1"
-# Rendering docs to HTML
-mkdocs = "1.5.2"
-# Material for MkDocs theme
-mkdocs-material = "9.1.15"
-# Automatic documentation from sources, for MkDocs
-mkdocstrings = "0.22.0"
-mkdocstrings-python = "1.5.2"
-# These handlers use the configuration and import APIs from these versions.
-mkdocs-autorefs = "0.5.0"
-griffe = "0.49.0"
-towncrier = "~23.6.0"
-to-json-schema = "*"
-jsonschema = "*"
-
-[tool.poetry.extras]
-all = [
+dependencies = [
+    "nautobot>=2.3.0,<3",
+    "nautobot-ssot>=3.3.0,<4",
+    "napalm-unifi",
+    "aiounifi",
 ]
 
-[tool.black]
-line-length = 120
-target-version = ['py38', 'py39', 'py310', 'py311']
-include = '\.pyi?$'
-exclude = '''
-(
-  /(
-      \.eggs         # exclude a few common directories in the
-    | \.git          # root of the project
-    | \.hg
-    | \.mypy_cache
-    | \.tox
-    | \.venv
-    | _build
-    | buck-out
-    | build
-    | dist
-  )/
-  | settings.py     # This is where you define files that should not be stylized by black
-                     # the root of the project
-)
-'''
+[project.optional-dependencies]
+all = []
 
-[tool.pylint.master]
-# Include the pylint_django plugin to avoid spurious warnings about Django patterns
-load-plugins="pylint_django, pylint_nautobot"
-ignore=".venv"
+[project.urls]
+Homepage = "https://github.com/abates/nautobot-app-ssot-unifi"
+Repository = "https://github.com/abates/nautobot-app-ssot-unifi"
+Documentation = "https://docs.nautobot.com/projects/nautobot-ssot-unifi/en/latest/"
 
-[tool.pylint.basic]
-# No docstrings required for private methods (Pylint default), or for test_ functions, or for inner Meta classes.
-no-docstring-rgx="^(_|test_|Meta$)"
-
-[tool.pylint.messages_control]
-# Line length is enforced by Black, so pylint doesn't need to check it.
-# Pylint and Black disagree about how to format multi-line arrays; Black wins.
-disable = """,
-    line-too-long,
-    too-many-instance-attributes
-    """
-
-[tool.pylint.miscellaneous]
-# Don't flag TODO as a failure, let us commit with things that still need to be done in the code
-notes = """,
-    FIXME,
-    XXX,
-    """
-
-[tool.pylint-nautobot]
-supported_nautobot_versions = [
-    "2.0.0"
+[dependency-groups]
+dev = [
+    "bandit",
+    "coverage",
+    "django-debug-toolbar",
+    "invoke",
+    "ipython",
+    "pylint>=3.3,<4.0",
+    "pylint-django",
+    "pylint-nautobot>=0.4.3,<1.0",
+    "ruff",
+    "yamllint",
+    "toml",
+    "Markdown",
+    "markdown-version-annotations==1.0.1",
+    "mkdocs==1.5.2",
+    "mkdocs-material==9.1.15",
+    "mkdocstrings==0.22.0",
+    "mkdocstrings-python==1.5.2",
+    "mkdocs-autorefs==0.5.0",
+    "griffe==0.49.0",
+    "towncrier~=23.6.0",
+    "to-json-schema",
+    "jsonschema",
 ]
+
+[tool.uv]
+default-groups = "all"
+
+[tool.uv.build-backend]
+module-name = ["nautobot_ssot_unifi"]
+module-root = ""
+source-include = ["nautobot_ssot_unifi/static/nautobot_ssot_unifi/docs/**/*"]
+
+[build-system]
+requires = ["uv_build>=0.11.8,<0.12.0"]
+build-backend = "uv_build"
 
 [tool.ruff]
 line-length = 120
-target-version = "py38"
+target-version = "py313"
 
 [tool.ruff.lint]
-select = [
-    "D",  # pydocstyle
-]
 ignore = [
     # warning: `one-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible.
     "D203",  # 1 blank line required before class docstring
@@ -147,6 +97,11 @@ ignore = [
     "D416",  # Section name ends in colon
 ]
 
+[tool.ruff.lint.isort]
+combine-as-imports = true
+force-sort-within-sections = true
+order-by-type = true
+
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
@@ -157,10 +112,6 @@ convention = "google"
 "nautobot_ssot_unifi/tests/*" = [
     "D",  # pydocstyle
 ]
-
-[build-system]
-requires = ["poetry_core>=1.0.0"]
-build-backend = "poetry.core.masonry.api"
 
 [tool.towncrier]
 package = "nautobot_ssot_unifi"

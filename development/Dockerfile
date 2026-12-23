@@ -21,14 +21,10 @@ ARG NAUTOBOT_ROOT=/opt/nautobot
 ENV prometheus_multiproc_dir=/prom_cache
 ENV NAUTOBOT_ROOT=${NAUTOBOT_ROOT}
 ENV INVOKE_NAUTOBOT_SSOT_UNIFI_LOCAL=true
+ENV UV_PROJECT_ENVIRONMENT="/usr/local"
+ENV UV_UNMANAGED_INSTALL="/usr/local/bin"
 
-# Install Poetry manually via its installer script;
-# We might be using an older version of Nautobot that includes an older version of Poetry
-# and CI and local development may have a newer version of Poetry
-# Since this is only used for development and we don't ship this container, pinning Poetry back is not expressly necessary
-# We also don't need virtual environments in container
-RUN which poetry || curl -sSL https://install.python-poetry.org | python3 - && \
-    poetry config virtualenvs.create false
+RUN which uv || curl -LsSf https://astral.sh/uv/install.sh | sh
 
 # !!! USE CAUTION WHEN MODIFYING LINES ABOVE
 # -------------------------------------------------------------------------------------
@@ -63,8 +59,8 @@ RUN pip show nautobot | grep "^Version: " | sed -e 's/Version: /nautobot==/' > c
 #
 # We can't use the entire freeze as it takes forever to resolve with rigidly fixed non-direct dependencies,
 #   especially those that are only direct to Nautobot but the container included versions slightly mismatch
-RUN poetry export -f requirements.txt --without-hashes --extras all --output poetry_freeze_base.txt
-RUN poetry export -f requirements.txt --without-hashes --extras all --with dev --output poetry_freeze_all.txt
+RUN uv export --format requirements-txt --no-hashes --all-extras -o poetry_freeze_base.txt
+RUN uv export --format requirements.txt --no-hashes --all-extras --group dev --output-file poetry_freeze_all.txt
 RUN sort poetry_freeze_base.txt poetry_freeze_all.txt | uniq -u > poetry_freeze_dev.txt
 
 # Install all local project as editable, constrained on Nautobot version, to get any additional
