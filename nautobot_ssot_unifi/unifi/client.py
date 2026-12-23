@@ -1,11 +1,14 @@
 """The unifi client definition for SSoT."""
 
-from typing import Iterable, TYPE_CHECKING
+from typing import TYPE_CHECKING, Iterable, Self, cast
+from urllib.parse import urlparse
 
 import aiohttp
-
 from aiounifi.controller import Controller as UnifiController
 from aiounifi.models.configuration import Configuration as UnifiConfiguration
+from nautobot.dcim.models import Controller
+from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
+from nautobot.extras.models import ExternalIntegration, SecretsGroup
 
 if TYPE_CHECKING:
     from aiounifi.models.device import Device
@@ -36,9 +39,40 @@ def require_login(method):
 class Client:
     """Unifi API client."""
 
-    def __init__(
-        self, host: str, username: str, password, port=443, verify_cert=True, timeout=30
-    ):  # pylint:disable=too-many-arguments,too-many-positional-arguments
+    @classmethod
+    def from_controller(cls, controller: Controller) -> Self:
+        """Initialize a unifi client based on the external integration of a Nautobot controller."""
+        external_integration: ExternalIntegration = cast(ExternalIntegration, controller.external_integration)
+        url = urlparse(external_integration.remote_url)
+        if url.hostname is None:
+            raise ValueError("External integration URL does not include a hostname")
+
+        secrets_group: SecretsGroup = cast(SecretsGroup, external_integration.secrets_group)
+        username = secrets_group.get_secret_value(
+            access_type=SecretsGroupAccessTypeChoices.TYPE_HTTP, secret_type=SecretsGroupSecretTypeChoices.TYPE_USERNAME
+        )
+        password = secrets_group.get_secret_value(
+            access_type=SecretsGroupAccessTypeChoices.TYPE_HTTP, secret_type=SecretsGroupSecretTypeChoices.TYPE_PASSWORD
+        )
+        url_port = url.port
+        if url_port is None:
+            if url.scheme == "http":
+                url_port = 80
+            elif url.scheme == "https":
+                url_port = 443
+            else:
+                raise ValueError(f"Unknown scheme for controller external integration URL: {url.scheme}")
+
+        return cls(
+            host=url.hostname,
+            port=url_port,
+            username=username,
+            password=password,
+            verify_cert=external_integration.verify_ssl,
+            timeout=external_integration.timeout,
+        )
+
+    def __init__(self, host: str, username: str, password, port=443, verify_cert=True, timeout=30):  # pylint:disable=too-many-arguments,too-many-positional-arguments
         """Create a new Unfi API client.
 
         Args:

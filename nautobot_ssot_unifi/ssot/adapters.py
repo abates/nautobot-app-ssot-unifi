@@ -1,25 +1,23 @@
 """Adapters for diffsync models between Unifi and Nautobot."""
 
-from typing import Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List
+
+from asgiref.sync import async_to_sync, sync_to_async
 from diffsync import Adapter
-
-from asgiref.sync import sync_to_async, async_to_sync
-
 from diffsync.diff import Diff
 from diffsync.enum import DiffSyncFlags
-from nautobot.apps.jobs import Job
-from nautobot.dcim.models import Device
+from nautobot.dcim.models import Controller, Device
 from nautobot.ipam.models import IPAddress
-
 from nautobot_ssot.contrib import NautobotAdapter
+from netaddr import IPNetwork
 from structlog import BoundLogger
 
 from nautobot_ssot_unifi.const import UNIFI_MAP, UNIFI_SSOT_INTERFACE_TYPES
 from nautobot_ssot_unifi.ssot import models
-
 from nautobot_ssot_unifi.unifi import Client
 
-from netaddr import IPNetwork
+if TYPE_CHECKING:
+    from ..jobs import UnifiDataSource
 
 
 class UnifiAdapterMixin:
@@ -59,7 +57,7 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
     def sync_complete(
         self,
         source: Adapter,
-        adapter: Diff,
+        diff: Diff,
         flags: DiffSyncFlags = DiffSyncFlags.NONE,
         logger: BoundLogger | None = None,
     ) -> None:
@@ -75,8 +73,16 @@ class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
 class UnifiAdapter(UnifiAdapterMixin, Adapter):
     """Adapter to connect to Unifi."""
 
+    job: "UnifiDataSource"
+
     def __init__(
-        self, *args, job: Job, controller_name: str, default_location_type: str, default_location_name: str, **kwargs
+        self,
+        *args,
+        job: "UnifiDataSource",
+        controller: Controller,
+        default_location_type: str,
+        default_location_name: str,
+        **kwargs,
     ):
         """Initialize the unifi source adapter.
 
@@ -86,14 +92,15 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         Args:
             *args: Additional positional arguments needed by the parent DiffSync adapter.
             job (Job): The Nautobot job instance that is running this sync.
-            controller_name (str): The device controller name.
+            controller (Controller): The dcim.Controller that manages devices for this unifi instance.
             default_location_type (str): The name of the location type to use when creating new locations.
             default_location_name (str): The name of the location to use when the Unifi site is `default`.
             **kwargs: Additional keyword arguments needed by the parent DiffSync adapter.
         """
         super().__init__(*args, **kwargs)
         self.job = job
-        self.controller_name = controller_name
+        self.controller = controller
+        self.controller_name = controller.name
         self.default_location_type = default_location_type
         self.default_location_name = default_location_name
         self.debug = kwargs.get("debug", False)
@@ -114,7 +121,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
             unifi_port_id=port_id,
         )
 
-    async def _assign_ip(self, ip: str, netmask: str, interface: str) -> IPNetwork:
+    async def _assign_ip(self, ip: str, netmask: str, interface: models.InterfaceModel) -> IPNetwork:
         ip_address = IPNetwork(f"{ip}/{netmask}")
         prefix, created = self.get_or_add_model_instance(
             self.prefix(
@@ -133,26 +140,20 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 parent__prefix_length=ip_address.prefixlen,
             )
         )
-        if created:
-            self.add(interface)
-            assignment = self.ip_address_to_interface(
-                **{f"interface__{key}": value for key, value in interface.get_identifiers().items()},
-                ip_address__host=ip,
-            )
-            self.add(assignment)
+        self.add(interface)
+        assignment = self.ip_address_to_interface(
+            **{f"interface__{key}": value for key, value in interface.get_identifiers().items()},
+            ip_address__host=ip,
+        )
+        self.add(assignment)
         return ip_address
 
     @async_to_sync
-    async def load(self, host, port, username, password, verify_cert, timeout):
+    async def load(self):
         """Asynchronously load data from unifi."""
-        self.client = Client(
-            host=host,
-            port=port,
-            username=username,
-            password=password,
-            verify_cert=verify_cert,
-            timeout=timeout,
-        )
+        # Built here, not in __init__: aiohttp's connector needs a running event loop,
+        # and __init__ runs outside of one (this coroutine is where asgiref provides it).
+        self.client = Client.from_controller(self.controller)
         await self._info("Loading data from the Unifi Controller %s", self.job.controller)
         self.add(
             self.device_group(
@@ -163,9 +164,9 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         for site in await self.client.get_sites():
             site_name = site.name
             self.client.current_site = site_name
+            location_type__name = self.default_location_type
             if site_name == "default":
                 site_name = self.default_location_name
-                location_type__name = self.default_location_type
             site = self.site(name=site_name, location_type__name=location_type__name)
             await self._debug("Added site %s", site)
             self.add(site)
@@ -199,12 +200,12 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 )
                 await self._debug("Adding device %s", device)
                 self.add(device)
-                for port in unifi_device.raw["port_table"]:
+                for port in unifi_device.raw.get("port_table", []):
                     interface = self._create_interface(
                         device,
                         port["name"],
                         UNIFI_SSOT_INTERFACE_TYPES[port.get("media", "other").lower()],
-                        port["port_idx"],
+                        port.get("port_idx", None),
                     )
                     if "ip" in port:
                         await self._assign_ip(port["ip"], port["netmask"], interface)
@@ -213,10 +214,9 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
 
                 if unifi_device.raw["config_network"] and unifi_device.raw["config_network"]["type"] == "static":
                     interface = self._create_interface(device, "mgmt", UNIFI_SSOT_INTERFACE_TYPES["other"], -1)
-                    await self._debug("Setting management interface info: %s", unifi_device.raw["config_network"])
                     ip_address = await self._assign_ip(
                         unifi_device.raw["config_network"]["ip"],
-                        unifi_device.raw["config_network"]["netmask"],
+                        unifi_device.raw["config_network"]["netmask"],  # type: ignore
                         interface,
                     )
                     if ip_address.version == 4:

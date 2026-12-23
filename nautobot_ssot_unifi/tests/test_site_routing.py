@@ -1,7 +1,6 @@
 """Verify that the adapter routes requests by the UniFi site name."""
 
 import logging
-import secrets
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import AsyncMock, patch
@@ -26,25 +25,25 @@ class SiteRoutingTests(TestCase):
                 }
             ),
         ]
-        client = SimpleNamespace(current_site="default", get_sites=AsyncMock(return_value=sites))
+
         selected = []
 
         async def get_devices():
             selected.append(client.current_site)
             return []
 
-        client.get_devices = get_devices
+        client = SimpleNamespace(
+            current_site="default", get_sites=AsyncMock(return_value=sites), get_devices=get_devices
+        )
+
         job = SimpleNamespace(controller=SimpleNamespace(name="Controller"), logger=logging.getLogger(__name__))
         adapter = UnifiAdapter(
-            job=job, controller_name="Controller", default_location_type="Site", default_location_name="Home"
+            job=job,  # type: ignore
+            controller=SimpleNamespace(name="Controller"),  # type: ignore
+            default_location_type="Site",
+            default_location_name="Home",
         )
-        with patch("nautobot_ssot_unifi.ssot.adapters.Client", return_value=client):
-            adapter.load(
-                host="controller.example",
-                port=443,
-                username="reader",
-                password=secrets.token_hex(8),
-                verify_cert=True,
-                timeout=1,
-            )
+
+        with patch("nautobot_ssot_unifi.ssot.adapters.Client.from_controller", return_value=client):
+            adapter.load()
         self.assertEqual(selected, ["default", "workshop"])
