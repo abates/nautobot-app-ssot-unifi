@@ -1,6 +1,6 @@
 """Adapters for diffsync models between Unifi and Nautobot."""
 
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any
 
 from asgiref.sync import async_to_sync, sync_to_async
 from diffsync import Adapter
@@ -47,7 +47,7 @@ class UnifiAdapterMixin:
 class UnifiNautobotAdapter(UnifiAdapterMixin, NautobotAdapter):
     """Adapter to connect to Nautobot."""
 
-    _primary_ips: List[Dict[str, Any]]
+    _primary_ips: list[dict[str, Any]]
 
     def __init__(self, *args, job, sync=None, **kwargs):
         """Initialize the adapter."""
@@ -161,65 +161,75 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
                 controller__name=self.controller_name,
             )
         )
+
+        sites = {}
         for site in await self.client.get_sites():
-            site_name = site.name
-            self.client.current_site = site_name
-            location_type__name = self.default_location_type
-            if site_name == "default":
+            if site.name == "default":
                 site_name = self.default_location_name
-            site = self.site(name=site_name, location_type__name=location_type__name)
-            await self._debug("Added site %s", site)
-            self.add(site)
+            else:
+                site_name = site.description
+            sites[site.site_id] = site_name
+            self.client.current_site = site.name
+            location_type__name = self.default_location_type
+            nautobot_site = self.site(name=site_name, location_type__name=location_type__name)
+            self.add(nautobot_site)
+            await self._debug("Added site %s", nautobot_site)
+            self.client.current_site = site.name
+            await self.client.update_devices()
 
-            for unifi_device in await self.client.get_devices():
-                unifi_info = self.job.hardware_models[unifi_device.model]
-                unifi_type = unifi_info["type"]
-                if unifi_type == "usw":
-                    if "lite" in unifi_info["name"].lower():
-                        unifi_type = "usw_lite"
-                    elif "flex" in unifi_info["name"].lower():
-                        unifi_type = "usw_flex"
+        # for site_id, site_name in sites.items():
+        #     self.client.current_site = site_id
+        for unifi_device in await self.client.get_devices():
+            # if unifi_device.raw["site_id"] != site_id:
+            #     continue
+            unifi_info = self.job.hardware_models[unifi_device.model]
+            unifi_type = unifi_info["type"]
+            if unifi_type == "usw":
+                if "lite" in unifi_info["name"].lower():
+                    unifi_type = "usw_lite"
+                elif "flex" in unifi_info["name"].lower():
+                    unifi_type = "usw_flex"
 
-                device_type = self.device_type(
-                    model=unifi_device.model,
-                    part_number=unifi_info["sku"],
+            device_type = self.device_type(
+                model=unifi_device.model,
+                part_number=unifi_info["sku"],
+            )
+            _, created = self.get_or_add_model_instance(device_type)
+            if created:
+                await self._debug("Added device type %s", device_type)
+
+            device = self.device(
+                name=unifi_device.name,
+                controller_managed_device_group__name="default",
+                controller_managed_device_group__controller__name=self.job.controller.name,
+                location__name=sites[unifi_device.raw["site_id"]],
+                device_type__model=unifi_device.model,
+                role__name=UNIFI_MAP[unifi_type]["role"],
+                serial=unifi_device.raw["serial"],
+                platform__name=UNIFI_MAP[unifi_type]["platform"],
+            )
+            await self._debug("Adding device %s", device)
+            self.add(device)
+            for port in unifi_device.raw.get("port_table", []):
+                interface = self._create_interface(
+                    device,
+                    port["name"],
+                    UNIFI_SSOT_INTERFACE_TYPES[port.get("media", "other").lower()],
+                    port.get("port_idx", None),
                 )
-                _, created = self.get_or_add_model_instance(device_type)
-                if created:
-                    await self._debug("Added device type %s", device_type)
+                if "ip" in port:
+                    await self._assign_ip(port["ip"], port["netmask"], interface)
+                else:
+                    self.add(interface)
 
-                device = self.device(
-                    name=unifi_device.name,
-                    controller_managed_device_group__name="default",
-                    controller_managed_device_group__controller__name=self.job.controller.name,
-                    location__name=site.name,
-                    device_type__model=unifi_device.model,
-                    role__name=UNIFI_MAP[unifi_type]["role"],
-                    serial=unifi_device.raw["serial"],
-                    platform__name=UNIFI_MAP[unifi_type]["platform"],
+            if unifi_device.raw["config_network"] and unifi_device.raw["config_network"]["type"] == "static":
+                interface = self._create_interface(device, "mgmt", UNIFI_SSOT_INTERFACE_TYPES["other"], -1)
+                ip_address = await self._assign_ip(
+                    unifi_device.raw["config_network"]["ip"],
+                    unifi_device.raw["config_network"]["netmask"],  # type: ignore
+                    interface,
                 )
-                await self._debug("Adding device %s", device)
-                self.add(device)
-                for port in unifi_device.raw.get("port_table", []):
-                    interface = self._create_interface(
-                        device,
-                        port["name"],
-                        UNIFI_SSOT_INTERFACE_TYPES[port.get("media", "other").lower()],
-                        port.get("port_idx", None),
-                    )
-                    if "ip" in port:
-                        await self._assign_ip(port["ip"], port["netmask"], interface)
-                    else:
-                        self.add(interface)
-
-                if unifi_device.raw["config_network"] and unifi_device.raw["config_network"]["type"] == "static":
-                    interface = self._create_interface(device, "mgmt", UNIFI_SSOT_INTERFACE_TYPES["other"], -1)
-                    ip_address = await self._assign_ip(
-                        unifi_device.raw["config_network"]["ip"],
-                        unifi_device.raw["config_network"]["netmask"],  # type: ignore
-                        interface,
-                    )
-                    if ip_address.version == 4:
-                        device.primary_ip4__host = str(ip_address.ip)
-                    else:
-                        device.primary_ip6__host = str(ip_address.ip)
+                if ip_address.version == 4:
+                    device.primary_ip4__host = str(ip_address.ip)
+                else:
+                    device.primary_ip6__host = str(ip_address.ip)

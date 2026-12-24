@@ -1,6 +1,7 @@
 """The unifi client definition for SSoT."""
 
-from typing import TYPE_CHECKING, Iterable, Self, cast
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Self, cast
 from urllib.parse import urlparse
 
 import aiohttp
@@ -77,9 +78,10 @@ class Client:
             password=password,
             verify_cert=external_integration.verify_ssl,
             timeout=external_integration.timeout,
+            site_id=site_id,
         )
 
-    def __init__(self, host: str, username: str, password, port=443, verify_cert=True, timeout=30):  # pylint:disable=too-many-arguments,too-many-positional-arguments
+    def __init__(self, host: str, username: str, password, port=443, verify_cert=True, timeout=30, site_id="default"):  # pylint:disable=too-many-arguments,too-many-positional-arguments
         """Create a new Unfi API client.
 
         Args:
@@ -102,7 +104,7 @@ class Client:
             username=username,
             password=password,
             port=port,
-            site="default",
+            site=site_id,
         )
         self.api = UnifiController(self.config)
         self.logged_in = False
@@ -135,7 +137,14 @@ class Client:
         return self.api.sites.values()
 
     @require_login
+    async def update_devices(self):
+        """Update the local api cache devices.
+
+        Useful if the site has changed.
+        """
+        await self.api.devices.update()
+
+    @require_login
     async def get_devices(self) -> Iterable["Device"]:
         """Get an iterable of devices for the current site."""
-        await self.api.devices.update()
         return self.api.devices.values()

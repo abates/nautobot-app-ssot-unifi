@@ -1,6 +1,6 @@
 """Nautobot DiffSync models for Unifi SSoT."""
 
-from typing import TYPE_CHECKING, Annotated, ClassVar, Optional
+from typing import TYPE_CHECKING, Annotated, ClassVar
 import uuid
 
 from nautobot.apps.models import PrimaryModel
@@ -159,8 +159,8 @@ class DeviceModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     location__name: str
     serial: str
     platform__name: str
-    primary_ip4__host: Optional[str] = None
-    primary_ip6__host: Optional[str] = None
+    primary_ip4__host: str | None = None
+    primary_ip6__host: str | None = None
 
     status_id: uuid.UUID | None = None
 
@@ -232,7 +232,7 @@ class InterfaceModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     device__controller_managed_device_group__controller__name: str
 
     type: str
-    unifi_port_id: Annotated[int, CustomFieldAnnotation(name="unifi_port_id")] | None = None
+    unifi_port_id: Annotated[int | None, CustomFieldAnnotation(key="unifi_port_id")]
 
     status_id: uuid.UUID | None = None
 
@@ -304,7 +304,7 @@ class IPAddressToInterfaceModel(NautobotModel):
         "interface__device__controller_managed_device_group__controller__name",
     )
 
-    _attributes = tuple()
+    _attributes = ()
 
     ip_address__host: str
     interface__label: str
