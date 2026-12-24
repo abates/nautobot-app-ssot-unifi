@@ -4,6 +4,7 @@
 import inspect
 
 from django.apps import apps as global_apps
+from nautobot.core import settings
 
 from nautobot_ssot_unifi.const import UNIFI_MANUFACTURER, UNIFI_MAP, UNIFI_SSOT_TAG
 
@@ -17,8 +18,34 @@ def _is_unifi_model(model_module, nautobot_model):
     return predicate
 
 
+def _setup_dev_environment():
+    import os
+
+    from nautobot_ssot_unifi.tests.fixtures import create_controller
+
+    unifi_url = os.getenv("NAUTOBOT_UNIFI_URL")
+    unifi_username = os.getenv("NAUTOBOT_UNIFI_USERNAME")
+    unifi_password = os.getenv("NAUTOBOT_UNIFI_PASSWORD")
+
+    if unifi_url is None or unifi_username is None or unifi_password is None:
+        print(
+            "Skipping creation of Unifi Controller and secrets, not all environment variables (NAUTOBOT_UNIFI_URL, NAUTOBOT_UNIFI_USERNAME, NAUTOBOT_UNIFI_PASSWORD) are set"
+        )
+        return
+
+    create_controller(
+        name="Nautobot Unifi",
+        remote_url=unifi_url,
+        username=unifi_username,
+        password=unifi_password,
+    )
+
+
 def nautobot_database_ready_callback(apps=global_apps, **kwargs):
     """Create models needed for this SSoT integration."""
+    if settings.DEBUG:
+        _setup_dev_environment()
+
     from nautobot_ssot.contrib import NautobotModel
 
     from nautobot_ssot_unifi.ssot import models
