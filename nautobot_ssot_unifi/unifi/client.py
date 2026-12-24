@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 import aiohttp
 from aiounifi.controller import Controller as UnifiController
 from aiounifi.models.configuration import Configuration as UnifiConfiguration
+from asgiref.sync import sync_to_async
 from nautobot.dcim.models import Controller
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
 from nautobot.extras.models import ExternalIntegration, SecretsGroup
@@ -40,18 +41,24 @@ class Client:
     """Unifi API client."""
 
     @classmethod
-    def from_controller(cls, controller: Controller) -> Self:
+    async def from_controller(cls, controller: Controller, site_id="default") -> Self:
         """Initialize a unifi client based on the external integration of a Nautobot controller."""
+        controller = (
+            await Controller.objects.prefetch_related("external_integration")
+            .prefetch_related("external_integration__secrets_group")
+            .aget(id=controller.id)
+        )
+
         external_integration: ExternalIntegration = cast(ExternalIntegration, controller.external_integration)
         url = urlparse(external_integration.remote_url)
         if url.hostname is None:
             raise ValueError("External integration URL does not include a hostname")
 
         secrets_group: SecretsGroup = cast(SecretsGroup, external_integration.secrets_group)
-        username = secrets_group.get_secret_value(
+        username = await sync_to_async(secrets_group.get_secret_value)(
             access_type=SecretsGroupAccessTypeChoices.TYPE_HTTP, secret_type=SecretsGroupSecretTypeChoices.TYPE_USERNAME
         )
-        password = secrets_group.get_secret_value(
+        password = await sync_to_async(secrets_group.get_secret_value)(
             access_type=SecretsGroupAccessTypeChoices.TYPE_HTTP, secret_type=SecretsGroupSecretTypeChoices.TYPE_PASSWORD
         )
         url_port = url.port

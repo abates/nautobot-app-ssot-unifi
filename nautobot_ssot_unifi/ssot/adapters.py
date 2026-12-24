@@ -153,7 +153,7 @@ class UnifiAdapter(UnifiAdapterMixin, Adapter):
         """Asynchronously load data from unifi."""
         # Built here, not in __init__: aiohttp's connector needs a running event loop,
         # and __init__ runs outside of one (this coroutine is where asgiref provides it).
-        self.client = Client.from_controller(self.controller)
+        self.client = await Client.from_controller(self.controller)
         await self._info("Loading data from the Unifi Controller %s", self.job.controller)
         self.add(
             self.device_group(
