@@ -4,6 +4,9 @@ x-nautobot-build: &nautobot-build
     args:
       NAUTOBOT_VER: "${NAUTOBOT_VER}"
       PYTHON_VER: "${PYTHON_VER}"
+      USERNAME: "${USER}"
+      USER_UID: "${USER_UID}"
+      USER_GID: "${USER_GID}"
     context: "../"
     dockerfile: "development/Dockerfile"
 x-nautobot-base: &nautobot-base

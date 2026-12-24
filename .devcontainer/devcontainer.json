@@ -1,0 +1,36 @@
+{
+    "name": "Nautobot Dev Container",
+    "dockerComposeFile": [
+        "../development/docker-compose.base.yml",
+        "../development/docker-compose.dev.yml",
+        "../development/docker-compose.postgres.yml",
+        "../development/docker-compose.redis.yml"
+    ],
+    "features": {
+        "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
+            "moby": false
+        }
+    },
+    "remoteUser": "${localEnv:USER}",
+    "updateRemoteUserUID": true,
+    "service": "nautobot",
+    "shutdownAction": "stopCompose",
+    "containerEnv": {
+        "INVOKE_NAUTOBOT_PROJECT_NAME": "nautobot-ssot-unifi"
+    },
+    "customizations": {
+        "vscode": {
+            "extensions": [
+                "charliermarsh.ruff",
+                "DavidAnson.vscode-markdownlint",
+                "EditorConfig.EditorConfig",
+                "ms-python.python",
+                "ms-python.vscode-pylance",
+                "tamasfe.even-better-toml",
+            ]
+        }
+    },
+    "workspaceFolder": "/source",
+    "initializeCommand": "bash .devcontainer/initializeCommand.sh",
+    "postCreateCommand": "bash .devcontainer/postCreateCommand.sh"
+}

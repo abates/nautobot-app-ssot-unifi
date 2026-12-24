@@ -7,16 +7,21 @@
 # !!! USE CAUTION WHEN MODIFYING LINES BELOW
 
 # Accepts a desired Nautobot version as build argument, default to 2.0.0
-ARG NAUTOBOT_VER="2.4.0"
+ARG NAUTOBOT_VER
 
 # Accepts a desired Python version as build argument, default to 3.11
-ARG PYTHON_VER="3.12"
+ARG PYTHON_VER
 
 # Retrieve published development image of Nautobot base which should include most CI dependencies
 FROM ghcr.io/nautobot/nautobot-dev:${NAUTOBOT_VER}-py${PYTHON_VER}
 
 # Runtime argument and environment setup
 ARG NAUTOBOT_ROOT=/opt/nautobot
+
+# Devcontainer User Info
+ARG USERNAME=vscode
+ARG USER_UID=1000
+ARG USER_GID=$USER_UID
 
 ENV prometheus_multiproc_dir=/prom_cache
 ENV NAUTOBOT_ROOT=${NAUTOBOT_ROOT}
@@ -25,6 +30,7 @@ ENV UV_PROJECT_ENVIRONMENT="/usr/local"
 ENV UV_UNMANAGED_INSTALL="/usr/local/bin"
 
 RUN which uv || curl -LsSf https://astral.sh/uv/install.sh | sh
+RUN apt-get -y update && apt-get -y install sudo
 
 # !!! USE CAUTION WHEN MODIFYING LINES ABOVE
 # -------------------------------------------------------------------------------------
@@ -75,3 +81,14 @@ RUN --mount=type=cache,target="/root/.cache/pip",sharing=locked \
 
 COPY development/nautobot_config.py ${NAUTOBOT_ROOT}/nautobot_config.py
 # !!! USE CAUTION WHEN MODIFYING LINES ABOVE
+
+RUN if id "vscode" &>/dev/null; then userdel -r vscode; fi \
+    && if id "ubuntu" &>/dev/null; then userdel -r ubuntu; fi
+
+# Create your matching group and user with sudo access
+RUN groupadd --gid $USER_GID $USERNAME \
+    && useradd --uid $USER_UID --gid $USER_GID -m $USERNAME -s /bin/bash \
+    && echo "$USERNAME ALL=(root) NOPASSWD:ALL" > /etc/sudoers.d/$USERNAME \
+    && chmod 0440 /etc/sudoers.d/$USERNAME
+
+RUN chown $USER_UID:$USER_GID -R /usr/local

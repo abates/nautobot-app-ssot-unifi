@@ -7,20 +7,20 @@ services:
   nautobot:
     command: "nautobot-server runserver 0.0.0.0:8080"
     ports:
-      - "8080:8080"
+      - "8080"
     volumes:
       - "./nautobot_config.py:/opt/nautobot/nautobot_config.py"
       - "../:/source"
     healthcheck:
-      interval: "30s"
+      interval: "10s"
       timeout: "10s"
-      start_period: "60s"
+      start_period: "5m"
       retries: 3
-      test: ["CMD", "true"]  # Due to layering, disable: true won't work. Instead, change the test
+      test: ["CMD", "/usr/bin/curl", "-sfiX", "GET", "-H", "Accept: application/json", "-o", "/dev/null", "http://localhost:8080/health/"]
   docs:
     entrypoint: "mkdocs serve -v -a 0.0.0.0:8080"
     ports:
-      - "9001:8080"
+      - "8080"
     volumes:
       - "../:/source"
     image: "nautobot-ssot-unifi/nautobot:${NAUTOBOT_VER}-py${PYTHON_VER}"
