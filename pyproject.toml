@@ -22,8 +22,8 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
 ]
 dependencies = [
-    "nautobot>=2.3.0,<3",
-    "nautobot-ssot>=3.3.0,<4",
+    "nautobot>=2.3.0,<4",
+    "nautobot-ssot",
     "napalm-unifi",
     "aiounifi",
 ]
@@ -79,6 +79,10 @@ line-length = 120
 target-version = "py313"
 
 [tool.ruff.lint]
+extend-select = [
+    "D",
+]
+
 ignore = [
     # warning: `one-blank-line-before-class` (D203) and `no-blank-line-before-class` (D211) are incompatible.
     "D203",  # 1 blank line required before class docstring

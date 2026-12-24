@@ -15,9 +15,10 @@ limitations under the License.
 import os
 from pathlib import Path
 from time import sleep
+from typing import cast
 
 from invoke.collection import Collection
-from invoke.tasks import task as invoke_task
+from invoke.tasks import Task, task as invoke_task
 
 
 def is_truthy(arg):
@@ -95,7 +96,7 @@ def task(function=None, *args, **kwargs):
             task_func = invoke_task(*args, **kwargs)(function)
         else:
             task_func = invoke_task(function)
-        namespace.add_task(task_func)
+        namespace.add_task(cast(Task, task_func))
         return task_func
 
     if function:
@@ -121,7 +122,6 @@ def docker_compose(context, command, **kwargs):
     }
     compose_command_tokens = [
         "docker compose",
-        "--env-file development/development.env",
         f"--project-name {context.nautobot_ssot_unifi.project_name}",
         f'--project-directory "{context.nautobot_ssot_unifi.compose_dir}"',
     ]
@@ -191,7 +191,7 @@ def build(context, force_rm=False, cache=True):
     if force_rm:
         command += " --force-rm"
 
-    print(f"Building Nautobot...")
+    print("Building Nautobot...")
     docker_compose(context, command)
 
 
@@ -621,7 +621,7 @@ def build_and_check_docs(context):
 @task(name="help")
 def help_task(context):
     """Print the help of available tasks."""
-    import tasks  # pylint: disable=all
+    import tasks
 
     root = Collection.from_module(tasks)
     for task_name in sorted(root.task_names):
@@ -646,30 +646,6 @@ def generate_release_notes(context, version=""):
 # ------------------------------------------------------------------------------
 # TESTS
 # ------------------------------------------------------------------------------
-@task(
-    help={
-        "autoformat": "Apply formatting recommendations automatically, rather than failing if formatting is incorrect.",
-    }
-)
-def black(context, autoformat=False):
-    """Check Python code style with Black."""
-    if autoformat:
-        black_command = "black"
-    else:
-        black_command = "black --check --diff"
-
-    command = f"{black_command} ."
-
-    run_command(context, command)
-
-
-@task
-def flake8(context):
-    """Check for PEP8 compliance and other style issues."""
-    command = "flake8 . --config .flake8"
-    run_command(context, command)
-
-
 @task
 def hadolint(context):
     """Check Dockerfile for hadolint compliance and other style issues."""
@@ -677,17 +653,9 @@ def hadolint(context):
     run_command(context, command)
 
 
-@task
-def pylint(context):
-    """Run pylint code analysis."""
-    command = 'pylint --init-hook "import nautobot; nautobot.setup()" --rcfile pyproject.toml nautobot_ssot_unifi'
-    run_command(context, command)
-
-
 @task(aliases=("a",))
 def autoformat(context):
     """Run code autoformatting."""
-    black(context, autoformat=True)
     ruff(context, fix=True)
 
 
@@ -798,12 +766,8 @@ def tests(context, failfast=False, keepdb=False, lint_only=False):
         print("Starting Docker Containers...")
         start(context)
     # Sorted loosely from fastest to slowest
-    print("Running black...")
-    black(context)
     print("Running ruff...")
     ruff(context)
-    print("Running flake8...")
-    flake8(context)
     print("Running bandit...")
     bandit(context)
     print("Running yamllint...")
@@ -812,8 +776,6 @@ def tests(context, failfast=False, keepdb=False, lint_only=False):
     lock(context, check=True)
     print("Running migrations check...")
     check_migrations(context)
-    print("Running pylint...")
-    pylint(context)
     print("Running mkdocs...")
     build_and_check_docs(context)
     print("Checking app config schema...")

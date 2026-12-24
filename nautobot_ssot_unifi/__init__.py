@@ -21,7 +21,7 @@ class NautobotSSOTUnifiConfig(NautobotAppConfig):
     base_url = "ssot-unifi"
     required_settings = []
     min_version = "2.0.0"
-    max_version = "2.9999"
+    max_version = "3.9999"
     default_settings = {}
     caching_config = {}
 
