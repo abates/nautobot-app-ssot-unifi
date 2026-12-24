@@ -13,5 +13,6 @@
   "cSpell.words": [
     "diffsync",
     "Unifi"
-  ]
+  ],
+  "python-envs.defaultEnvManager": "ms-python.python:system"
 }

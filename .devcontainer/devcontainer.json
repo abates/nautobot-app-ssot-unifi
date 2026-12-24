@@ -1,10 +1,7 @@
 {
     "name": "Nautobot Dev Container",
     "dockerComposeFile": [
-        "../development/docker-compose.base.yml",
-        "../development/docker-compose.dev.yml",
-        "../development/docker-compose.postgres.yml",
-        "../development/docker-compose.redis.yml"
+        "../development/docker-compose.yml"
     ],
     "features": {
         "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
