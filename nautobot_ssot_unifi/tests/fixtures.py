@@ -4,9 +4,22 @@ import os
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Model
-from nautobot.dcim.models import Controller, Location, LocationType
+from nautobot.circuits.models import CircuitTermination
+from nautobot.dcim.models import (
+    Cable,
+    Controller,
+    Device,
+    DeviceRedundancyGroup,
+    Location,
+    LocationType,
+    PowerPanel,
+    Rack,
+    RackGroup,
+)
 from nautobot.extras.choices import SecretsGroupAccessTypeChoices, SecretsGroupSecretTypeChoices
 from nautobot.extras.models import ExternalIntegration, Secret, SecretsGroup, SecretsGroupAssociation, Status
+from nautobot.ipam.models import VLAN, Prefix, VLANGroup
+from nautobot.virtualization.models import Cluster
 
 
 def create_status(name: str, *model_types: type[Model]):
@@ -26,6 +39,21 @@ def create_secret(name: str, env_var: str, value: str) -> Secret:
         defaults={"provider": "environment-variable", "parameters": {"variable": env_var}},
     )
     return secret
+
+
+def create_location(status: Status, name: str, location_type_name: str, *model_types: type[Model]) -> Location:
+    location_type, _ = LocationType.objects.get_or_create(name=location_type_name)
+    content_types = []
+    for model_type in model_types:
+        content_types.append(ContentType.objects.get_for_model(model_type))
+    location_type.content_types.add(*content_types)
+
+    location, _ = Location.objects.get_or_create(
+        name=name,
+        location_type=location_type,
+        defaults={"status": status},
+    )
+    return location
 
 
 def create_secrets_group(name: str, username: str, password: str) -> SecretsGroup:
@@ -60,13 +88,24 @@ def create_controller(
 ) -> Controller:
     """Create a Controller with correctly initialized ExternalIntegration and SecretsGroup for testing."""
     active = create_status("Active", Location, Controller)
-    location_type, _ = LocationType.objects.get_or_create(name="Site")
-    location, _ = Location.objects.get_or_create(
-        name=f"{name} Location",
-        location_type=location_type,
-        defaults={"status": active},
+    secrets_group = create_secrets_group(name, username=username, password=password)
+    location = create_location(
+        active,
+        f"{name} Location",
+        "Site",
+        Device,
+        Rack,
+        RackGroup,
+        PowerPanel,
+        Cable,
+        Controller,
+        DeviceRedundancyGroup,
+        Prefix,
+        VLANGroup,
+        VLAN,
+        CircuitTermination,
+        Cluster,
     )
-    secrets_group = create_secrets_group(f"{name} Secrets", username=username, password=password)
     external_integration, _ = ExternalIntegration.objects.get_or_create(
         name=f"{name} Integration",
         defaults={
