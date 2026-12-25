@@ -19,7 +19,8 @@ class SiteRoutingTests(TestCase):
             Site({"name": "default", "_id": "0123456789abcdef01234567"}),
             Site(
                 {
-                    "name": "workshop",
+                    "name": "j123456",
+                    "desc": "Workshop",
                     "_id": "11111111-1111-4111-8111-111111111111",
                     "legacy_id": "123456789abcdef012345678",
                 }
@@ -28,12 +29,14 @@ class SiteRoutingTests(TestCase):
 
         selected = []
 
-        async def get_devices():
+        async def update_devices():
             selected.append(client.current_site)
-            return []
 
         client = SimpleNamespace(
-            current_site="default", get_sites=AsyncMock(return_value=sites), get_devices=get_devices
+            current_site="default",
+            get_sites=AsyncMock(return_value=sites),
+            update_devices=update_devices,
+            get_devices=AsyncMock(return_value=[]),
         )
 
         job = SimpleNamespace(controller=SimpleNamespace(name="Controller"), logger=logging.getLogger(__name__))
@@ -46,4 +49,4 @@ class SiteRoutingTests(TestCase):
 
         with patch("nautobot_ssot_unifi.ssot.adapters.Client.from_controller", return_value=client):
             adapter.load()
-        self.assertEqual(selected, ["default", "workshop"])
+        self.assertEqual(selected, ["default", "j123456"])

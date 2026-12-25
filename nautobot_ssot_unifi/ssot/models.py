@@ -1,6 +1,6 @@
 """Nautobot DiffSync models for Unifi SSoT."""
 
-from typing import TYPE_CHECKING, Annotated, ClassVar
+from typing import TYPE_CHECKING, Annotated, ClassVar, cast
 import uuid
 
 from nautobot.apps.models import PrimaryModel
@@ -191,6 +191,28 @@ class DeviceModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
             )
         return super().create(adapter, ids, attrs)
 
+    def update(self, attrs):
+        """Defer primary IP assignment, same as `create`.
+
+        On a resync, the interfaces and IP-to-interface assignments for this
+        cycle may not exist yet when devices are updated (devices are
+        processed before interfaces in `top_level`), so Nautobot would reject
+        a primary IP that isn't yet assigned to one of the device's
+        interfaces. The primary IPs are set in the `sync_complete` callback
+        of the adapter instead.
+        """
+        primary_ip4 = attrs.pop("primary_ip4__host", None)
+        primary_ip6 = attrs.pop("primary_ip6__host", None)
+        if primary_ip4 or primary_ip6:
+            cast("UnifiNautobotAdapter", self.adapter)._primary_ips.append(
+                {
+                    "device": {**self.get_identifiers()},
+                    "primary_ip4": primary_ip4,
+                    "primary_ip6": primary_ip6,
+                }
+            )
+        return super().update(attrs)
+
 
 class DeviceGroupModel(UnifiModelMixin, BaseUnifiModel):
     """DeviceGroup model."""
@@ -201,7 +223,7 @@ class DeviceGroupModel(UnifiModelMixin, BaseUnifiModel):
         "controller__name",
         "name",
     )
-    _attributes = tuple()
+    _attributes = ()
 
     controller__name: str
     name: str
@@ -254,7 +276,7 @@ class PrefixModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     _model = Prefix
     _modelname = "prefix"
     _identifiers = ("network", "prefix_length")
-    _attributes = tuple()
+    _attributes = ()
 
     network: str
     prefix_length: int
