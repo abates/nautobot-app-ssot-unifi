@@ -1,22 +1,38 @@
 """Nautobot DiffSync models for Unifi SSoT."""
 
-from typing import TYPE_CHECKING, Annotated, Optional
+from typing import TYPE_CHECKING, Annotated, ClassVar, cast
 import uuid
 
-from nautobot_ssot.contrib import NautobotModel, CustomFieldAnnotation
-
-from nautobot.extras.models import Tag, Status
-from nautobot.dcim.models import DeviceType, Device, Location, ControllerManagedDeviceGroup, Interface
-from nautobot.ipam.models import IPAddress, Prefix, IPAddressToInterface
+from nautobot.apps.models import PrimaryModel
+from nautobot.dcim.models import ControllerManagedDeviceGroup, Device, DeviceType, Interface, Location
+from nautobot.extras.models import Status, Tag
 from nautobot.ipam.choices import PrefixTypeChoices
+from nautobot.ipam.models import IPAddress, IPAddressToInterface, Prefix
+from nautobot_ssot.contrib import CustomFieldAnnotation, NautobotModel
 
 from nautobot_ssot_unifi.const import UNIFI_MANUFACTURER, UNIFI_SSOT_TAG
+
+
+class BaseUnifiModel(NautobotModel):
+    """Base model class to help with type hinting."""
+
+    _model: ClassVar[type[PrimaryModel]]  # type: ignore
+
+    @classmethod
+    def create(cls, adapter: "UnifiNautobotAdapter", ids: dict, attrs: dict) -> NautobotModel:  # type: ignore
+        """Overridden create method to handle type-checking of the adapter type."""
+        return super().create(adapter, ids, attrs)  # type: ignore
+
 
 if TYPE_CHECKING:
     from nautobot_ssot_unifi.ssot.adapters import UnifiNautobotAdapter
 
+    BaseMixin = BaseUnifiModel
+else:
+    BaseMixin = object
 
-class ActiveStatusMixin:
+
+class ActiveStatusMixin(BaseMixin):
     """A mixin that sets the status to active upon creation."""
 
     @classmethod
@@ -26,7 +42,7 @@ class ActiveStatusMixin:
         return super().create(adapter, ids, attrs)
 
 
-class UnifiModelMixin:
+class UnifiModelMixin(BaseMixin):
     """Mixin to provide standard functionality for all Unifi Nautobot models."""
 
     @classmethod
@@ -35,7 +51,7 @@ class UnifiModelMixin:
         return super().get_queryset().filter(tags__name=UNIFI_SSOT_TAG)
 
     @classmethod
-    def create(cls, adapter: "UnifiNautobotAdapter", ids, attrs):
+    def create(cls, adapter: "UnifiNautobotAdapter", ids, attrs) -> NautobotModel:
         """Create will either create or update a Nautobot object.
 
         This method will first look for a corresponding object in the
@@ -73,7 +89,7 @@ class UnifiModelMixin:
         return self
 
 
-class SiteModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
+class SiteModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     """Location model for sites."""
 
     _model = Location
@@ -82,11 +98,22 @@ class SiteModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
     _attributes = ("location_type__name",)
 
     name: str
-    status_id: uuid.UUID = None
+    status_id: uuid.UUID | None = None
     location_type__name: str = ""
 
+    def update(self, attrs):
+        """Apply the default location type only when the location is first created.
 
-class DeviceTypeModel(UnifiModelMixin, NautobotModel):
+        An existing location (whether already tracked by this integration or
+        adopted by name via `UnifiModelMixin.create`) keeps whatever location
+        type it already has; only a brand-new location gets the configured
+        default.
+        """
+        attrs.pop("location_type__name", None)
+        return super().update(attrs)
+
+
+class DeviceTypeModel(UnifiModelMixin, BaseUnifiModel):
     """DeviceType model."""
 
     _model = DeviceType
@@ -103,7 +130,7 @@ class DeviceTypeModel(UnifiModelMixin, NautobotModel):
     part_number: str = ""
 
 
-class DeviceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
+class DeviceModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     """Device model."""
 
     _model = Device
@@ -125,17 +152,17 @@ class DeviceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
     _perform_delete = True
 
     name: str
-    controller_managed_device_group__name: str = None
-    controller_managed_device_group__controller__name: str = None
+    controller_managed_device_group__name: str | None = None
+    controller_managed_device_group__controller__name: str | None = None
     device_type__model: str
     role__name: str
     location__name: str
     serial: str
     platform__name: str
-    primary_ip4__host: Optional[str] = None
-    primary_ip6__host: Optional[str] = None
+    primary_ip4__host: str | None = None
+    primary_ip6__host: str | None = None
 
-    status_id: uuid.UUID = None
+    status_id: uuid.UUID | None = None
 
     @classmethod
     def create(cls, adapter: "UnifiNautobotAdapter", ids, attrs):
@@ -159,13 +186,35 @@ class DeviceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
                 {
                     "device": {**ids},
                     "primary_ip4": attrs.pop("primary_ip4__host", None),
-                    "primary_ip6": attrs.pop("primary_ip4__host", None),
+                    "primary_ip6": attrs.pop("primary_ip6__host", None),
                 }
             )
         return super().create(adapter, ids, attrs)
 
+    def update(self, attrs):
+        """Defer primary IP assignment, same as `create`.
 
-class DeviceGroupModel(UnifiModelMixin, NautobotModel):
+        On a resync, the interfaces and IP-to-interface assignments for this
+        cycle may not exist yet when devices are updated (devices are
+        processed before interfaces in `top_level`), so Nautobot would reject
+        a primary IP that isn't yet assigned to one of the device's
+        interfaces. The primary IPs are set in the `sync_complete` callback
+        of the adapter instead.
+        """
+        primary_ip4 = attrs.pop("primary_ip4__host", None)
+        primary_ip6 = attrs.pop("primary_ip6__host", None)
+        if primary_ip4 or primary_ip6:
+            cast("UnifiNautobotAdapter", self.adapter)._primary_ips.append(
+                {
+                    "device": {**self.get_identifiers()},
+                    "primary_ip4": primary_ip4,
+                    "primary_ip6": primary_ip6,
+                }
+            )
+        return super().update(attrs)
+
+
+class DeviceGroupModel(UnifiModelMixin, BaseUnifiModel):
     """DeviceGroup model."""
 
     _model = ControllerManagedDeviceGroup
@@ -174,13 +223,13 @@ class DeviceGroupModel(UnifiModelMixin, NautobotModel):
         "controller__name",
         "name",
     )
-    _attributes = tuple()
+    _attributes = ()
 
     controller__name: str
     name: str
 
 
-class InterfaceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
+class InterfaceModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     """DeviceGroup model."""
 
     _model = Interface
@@ -205,9 +254,9 @@ class InterfaceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
     device__controller_managed_device_group__controller__name: str
 
     type: str
-    unifi_port_id: Annotated[int, CustomFieldAnnotation(name="unifi_port_id")] = None
+    unifi_port_id: Annotated[int | None, CustomFieldAnnotation(key="unifi_port_id")]
 
-    status_id: uuid.UUID = None
+    status_id: uuid.UUID | None = None
 
     @classmethod
     def create(cls, adapter: "UnifiNautobotAdapter", ids, attrs):
@@ -221,19 +270,19 @@ class InterfaceModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
         return super().create(adapter, ids, attrs)
 
 
-class PrefixModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
+class PrefixModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     """DiffSync model for Prefix."""
 
     _model = Prefix
     _modelname = "prefix"
     _identifiers = ("network", "prefix_length")
-    _attributes = tuple()
+    _attributes = ()
 
     network: str
     prefix_length: int
 
-    status_id: uuid.UUID = None
-    type: str = None
+    status_id: uuid.UUID | None = None
+    type: str | None = None
 
     @classmethod
     def create(cls, adapter: "UnifiNautobotAdapter", ids, attrs):
@@ -242,7 +291,7 @@ class PrefixModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
         return super().create(adapter, ids, attrs)
 
 
-class IPAddressModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
+class IPAddressModel(ActiveStatusMixin, UnifiModelMixin, BaseUnifiModel):
     """DiffSync model for IP Addresses."""
 
     _model = IPAddress
@@ -261,13 +310,13 @@ class IPAddressModel(ActiveStatusMixin, UnifiModelMixin, NautobotModel):
     parent__network: str
     parent__prefix_length: int
 
-    status_id: uuid.UUID = None
+    status_id: uuid.UUID | None = None
 
 
 class IPAddressToInterfaceModel(NautobotModel):
     """DiffSync model for assigning IP Addresses to interfaces."""
 
-    _model = IPAddressToInterface
+    _model = IPAddressToInterface  # type: ignore
     _modelname = "ip_address_to_interface"
     _identifiers = (
         "ip_address__host",
@@ -277,7 +326,7 @@ class IPAddressToInterfaceModel(NautobotModel):
         "interface__device__controller_managed_device_group__controller__name",
     )
 
-    _attributes = tuple()
+    _attributes = ()
 
     ip_address__host: str
     interface__label: str
