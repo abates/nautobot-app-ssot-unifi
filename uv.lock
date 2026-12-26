@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.12, <3.15"
 
 [[package]]
@@ -1675,9 +1675,8 @@ wheels = [
 
 [[package]]
 name = "nautobot-ssot-unifi"
-version = "1.0.4"
+version = "2.0.0"
 source = { editable = "." }
-default-groups = "all"
 dependencies = [
     { name = "aiounifi" },
     { name = "napalm-unifi" },

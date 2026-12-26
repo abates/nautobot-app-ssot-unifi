@@ -1,6 +1,6 @@
 [project]
 name = "nautobot-ssot-unifi"
-version = "1.0.4"
+version = "2.0.0"
 description = "Nautobot SSoT integration for Ubiquiti Unifi."
 authors = [{ name = "Andrew Bates", email = "abates@omeganetserv.com" }]
 requires-python = ">=3.12,<3.15"
