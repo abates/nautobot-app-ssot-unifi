@@ -81,7 +81,7 @@ class Client:
             site_id=site_id,
         )
 
-    def __init__(self, host: str, username: str, password, port=443, verify_cert=True, timeout=30, site_id="default"):  # pylint:disable=too-many-arguments,too-many-positional-arguments
+    def __init__(self, host: str, username: str, password, port=443, verify_cert=True, timeout=30, site_id="default"):
         """Create a new Unfi API client.
 
         Args:

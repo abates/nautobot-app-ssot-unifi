@@ -1,4 +1,3 @@
-# pylint: disable=invalid-name
 """Nautobot signal handler functions for panorama_sync."""
 
 import inspect

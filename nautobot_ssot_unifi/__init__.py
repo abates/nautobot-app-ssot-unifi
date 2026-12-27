@@ -32,4 +32,4 @@ class NautobotSSOTUnifiConfig(NautobotAppConfig):
         nautobot_database_ready.connect(nautobot_database_ready_callback, sender=self)
 
 
-config = NautobotSSOTUnifiConfig  # pylint:disable=invalid-name
+config = NautobotSSOTUnifiConfig

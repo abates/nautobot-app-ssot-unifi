@@ -24,7 +24,7 @@ class TestUnifiAdapterTestCase(TransactionTestCase):
 
     databases = ("default", "job_logs")
 
-    def setUp(self):  # pylint: disable=invalid-name
+    def setUp(self):
         """Initialize test case."""
         self.job = UnifiDataSource()
         self.job.job_result = JobResult.objects.create(name=self.job.class_path, user=None)

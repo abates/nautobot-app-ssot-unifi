@@ -15,7 +15,7 @@ from nautobot_ssot.jobs.base import DataSource
 
 from nautobot_ssot_unifi.ssot import adapters
 
-name = "Unifi SSoT"  # pylint: disable=invalid-name
+name = "Unifi SSoT"
 
 
 class UnifiDataSource(DataSource, Job):
@@ -112,7 +112,7 @@ class UnifiDataSource(DataSource, Job):
         location_type_var: LocationType,
         *args,
         **kwargs,
-    ):  # pylint: disable=arguments-differ,too-many-arguments,too-many-positional-arguments,attribute-defined-outside-init
+    ):
         """Perform data synchronization."""
         self.dryrun = dryrun
         self.debug = debug_var
