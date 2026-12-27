@@ -1,6 +1,7 @@
 """Test helpers for building a Controller/ExternalIntegration/SecretsGroup for the UniFi job."""
 
 import os
+import secrets
 
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Model
@@ -82,11 +83,13 @@ def create_controller(
     name: str = "Test UniFi Controller",
     remote_url: str = "https://unifi.example.com",
     username: str = "test-user",
-    password: str = "test-password",
+    password: str | None = None,
     verify_ssl: bool = True,
     timeout: int = 30,
 ) -> Controller:
     """Create a Controller with correctly initialized ExternalIntegration and SecretsGroup for testing."""
+    if password is None:
+        password = secrets.token_hex(16)
     active = create_status("Active", Location, Controller)
     secrets_group = create_secrets_group(name, username=username, password=password)
     location = create_location(

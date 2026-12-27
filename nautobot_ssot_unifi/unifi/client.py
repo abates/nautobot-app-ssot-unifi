@@ -1,6 +1,7 @@
 """The unifi client definition for SSoT."""
 
 from collections.abc import Iterable
+import logging
 from typing import TYPE_CHECKING, Self, cast
 from urllib.parse import urlparse
 
@@ -15,6 +16,14 @@ from nautobot.extras.models import ExternalIntegration, SecretsGroup
 if TYPE_CHECKING:
     from aiounifi.models.device import Device
     from aiounifi.models.site import Site
+
+
+def _drop_transport_debug(record):
+    """Suppress raw login, session-cookie, and response payload debug records."""
+    return record.levelno > logging.DEBUG
+
+
+logging.getLogger("aiounifi.interfaces.connectivity").addFilter(_drop_transport_debug)
 
 
 def require_login(method):
@@ -92,6 +101,7 @@ class Client:
             verify_cert (bool, optional): Whether or not to perform TLS verification on the
                 certificate. Defaults to True.
             timeout (int, optional): The timeout (in seconds) for requests. Defaults to 30.
+            site_id (str, optional): The UniFi site name. Defaults to "default".
         """
         self.session = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(verify_ssl=verify_cert),

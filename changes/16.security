@@ -1,0 +1,1 @@
+Suppress aiounifi transport DEBUG logs that can include credentials, session cookies, and response bodies.
