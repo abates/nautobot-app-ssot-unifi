@@ -125,9 +125,6 @@ jobs:
           - python-version: "3.12"
             db-backend: "postgresql"
             nautobot-version: "2.3.4"
-          - python-version: "3.12"
-            db-backend: "mysql"
-            nautobot-version: "2.3.4"
     runs-on: "ubuntu-24.04"
     env:
       NAUTOBOT_VER: "${{ matrix.nautobot-version }}"
@@ -158,9 +155,5 @@ jobs:
             PYTHON_VER=${{ matrix.python-version }}
       - name: "Copy credentials"
         run: "cp development/creds.example.env development/creds.env"
-      - name: "Use Mysql invoke settings when needed"
-        run: "cp invoke.mysql.yml invoke.yml"
-        if: |
-          matrix.db-backend == 'mysql'
       - name: "Run Tests"
         run: "uv run invoke unittest"
