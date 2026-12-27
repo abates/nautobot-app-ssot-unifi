@@ -92,6 +92,7 @@ class Client:
             verify_cert (bool, optional): Whether or not to perform TLS verification on the
                 certificate. Defaults to True.
             timeout (int, optional): The timeout (in seconds) for requests. Defaults to 30.
+            site_id (str, optional): The UniFi site name. Defaults to "default".
         """
         self.session = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(verify_ssl=verify_cert),
