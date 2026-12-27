@@ -2,8 +2,8 @@
 name: "Publish Python Package"
 
 "on":
-  release:
-    types: ["published"]
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: "write"
@@ -31,14 +31,12 @@ jobs:
         run: "uv run invoke build-and-check-docs"
       - name: "Build package"
         run: "uv build"
-      - name: "Upload binaries to release"
-        uses: "svenstaro/upload-release-action@v2"
-        with:
-          file: "dist/*"
-          tag: "${{ github.ref }}"
-          overwrite: true
-          file_glob: true
+      - name: "Create GitHub Release"
+        env:
+          GH_TOKEN: "${{ github.token }}"
+        run: "gh release create ${{ github.ref_name }} dist/* --generate-notes"
   publish_pypi:
+    needs: ["publish_gh"]
     runs-on: "ubuntu-latest"
     environment: "publish"
     permissions:
