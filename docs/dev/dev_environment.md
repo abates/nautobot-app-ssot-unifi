@@ -124,10 +124,7 @@ Each command can be executed with `invoke <command>`. All commands support the a
 
 ```
   bandit           Run bandit to validate basic static code security analysis.
-  black            Run black to check that Python files adhere to its style standards.
-  flake8           Run flake8 to check that Python files adhere to its style standards.
-  ruff             Run ruff to validate docstring formatting adheres to NTC defined standards.
-  pylint           Run pylint code analysis.
+  ruff             Run ruff to perform code formatting and/or linting.
   tests            Run all tests for this app.
   unittest         Run Django unit tests for the app.
 ```
@@ -465,10 +462,7 @@ To run an individual test, you can run any or all of the following:
 ```bash
 ➜ invoke unittest
 ➜ invoke bandit
-➜ invoke black
-➜ invoke flake8
 ➜ invoke ruff
-➜ invoke pylint
 ```
 
 ### App Configuration Schema

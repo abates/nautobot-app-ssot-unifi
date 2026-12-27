@@ -195,21 +195,21 @@ def build(context, force_rm=False, cache=True):
 @task
 def generate_packages(context):
     """Generate all Python packages inside docker and copy the file locally under dist/."""
-    command = "poetry build"
+    command = "uv build"
     run_command(context, command)
 
 
 @task(
     help={
         "check": (
-            "If enabled, check for outdated dependencies in the poetry.lock file, "
-            "instead of generating a new one. (default: disabled)"
+            "If enabled, check that uv.lock is up to date with pyproject.toml, "
+            "instead of regenerating it. (default: disabled)"
         )
     }
 )
 def lock(context, check=False):
-    """Generate poetry.lock inside the Nautobot container."""
-    run_command(context, f"poetry {'check' if check else 'lock --no-update'}")
+    """Generate or check uv.lock inside the Nautobot container."""
+    run_command(context, f"uv lock{' --check' if check else ''}")
 
 
 # ------------------------------------------------------------------------------
@@ -769,7 +769,7 @@ def tests(context, failfast=False, keepdb=False, lint_only=False):
     bandit(context)
     print("Running yamllint...")
     yamllint(context)
-    print("Running poetry check...")
+    print("Running uv.lock check...")
     lock(context, check=True)
     print("Running migrations check...")
     check_migrations(context)
