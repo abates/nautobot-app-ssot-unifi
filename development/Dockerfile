@@ -60,24 +60,22 @@ COPY . /source
 #  so pip can use it to recognize local constraints.
 RUN pip show nautobot | grep "^Version: " | sed -e 's/Version: /nautobot==/' > constraints.txt
 
-# Use Poetry to grab dev dependencies from the lock file
-# Can be improved in Poetry 1.2 which allows `poetry install --only dev`
+# Use uv to grab dev dependencies from the lock file
 #
 # We can't use the entire freeze as it takes forever to resolve with rigidly fixed non-direct dependencies,
 #   especially those that are only direct to Nautobot but the container included versions slightly mismatch
-RUN uv export --format requirements-txt --no-hashes --all-extras -o poetry_freeze_base.txt
-RUN uv export --format requirements.txt --no-hashes --all-extras --group dev --output-file poetry_freeze_all.txt
-RUN sort poetry_freeze_base.txt poetry_freeze_all.txt | uniq -u > poetry_freeze_dev.txt
+RUN uv export --format requirements-txt --no-hashes --all-extras --no-default-groups -o uv_freeze_base.txt
+RUN uv export --format requirements.txt --no-hashes --all-extras --group dev --output-file uv_freeze_all.txt
+RUN sort uv_freeze_base.txt uv_freeze_all.txt | uniq -u > uv_freeze_dev.txt
 
 # Install all local project as editable, constrained on Nautobot version, to get any additional
 #   direct dependencies of the app
 RUN --mount=type=cache,target="/root/.cache/pip",sharing=locked \
     pip install -c constraints.txt -e .[all]
 
-# Install any dev dependencies frozen from Poetry
-# Can be improved in Poetry 1.2 which allows `poetry install --only dev`
+# Install any dev dependencies frozen from the uv lock file
 RUN --mount=type=cache,target="/root/.cache/pip",sharing=locked \
-    pip install -c constraints.txt -r poetry_freeze_dev.txt
+    pip install -c constraints.txt -r uv_freeze_dev.txt
 
 COPY development/nautobot_config.py ${NAUTOBOT_ROOT}/nautobot_config.py
 # !!! USE CAUTION WHEN MODIFYING LINES ABOVE
