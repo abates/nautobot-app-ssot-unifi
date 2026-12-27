@@ -1,6 +1,7 @@
 """The unifi client definition for SSoT."""
 
 from collections.abc import Iterable
+import ssl
 from typing import TYPE_CHECKING, Self, cast
 from urllib.parse import urlparse
 
@@ -92,9 +93,11 @@ class Client:
             verify_cert (bool, optional): Whether or not to perform TLS verification on the
                 certificate. Defaults to True.
             timeout (int, optional): The timeout (in seconds) for requests. Defaults to 30.
+            site_id (str, optional): The UniFi site name. Defaults to "default".
         """
+        ssl_context = ssl.create_default_context() if verify_cert else False
         self.session = aiohttp.ClientSession(
-            connector=aiohttp.TCPConnector(verify_ssl=verify_cert),
+            connector=aiohttp.TCPConnector(ssl=ssl_context),
             cookie_jar=aiohttp.CookieJar(unsafe=True),
             timeout=aiohttp.ClientTimeout(total=timeout),
         )
@@ -105,6 +108,7 @@ class Client:
             password=password,
             port=port,
             site=site_id,
+            ssl_context=ssl_context,
         )
         self.api = UnifiController(self.config)
         self.logged_in = False

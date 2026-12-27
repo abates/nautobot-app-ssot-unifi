@@ -1,0 +1,1 @@
+Pass the controller TLS verification setting to both aiohttp and aiounifi.
