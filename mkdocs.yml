@@ -1,9 +1,8 @@
 ---
 dev_addr: "127.0.0.1:8001"
-edit_uri: "edit/main/nautobot-app-ssot-unifi/docs"
+edit_uri: "edit/main/docs"
 site_dir: "nautobot_ssot_unifi/static/nautobot_ssot_unifi/docs"
 site_name: "Nautobot Ssot Unifi Documentation"
-site_url: "https://docs.nautobot.com/projects/nautobot-ssot-unifi/en/latest/"
 repo_url: "https://github.com/abates/nautobot-app-ssot-unifi"
 copyright: "Copyright &copy; The Authors"
 theme:
@@ -54,23 +53,10 @@ extra_javascript:
 
 extra:
   generator: false
-  ntc_sponsor: true
   social:
-    - icon: "fontawesome/solid/rss"
-      link: "https://blog.networktocode.com/blog/tags/nautobot"
-      name: "Network to Code Blog"
-    - icon: "fontawesome/brands/youtube"
-      link: "https://www.youtube.com/playlist?list=PLjA0bhxgryJ2Ts4GJMDA-tPzVWEncv4pb"
-      name: "Nautobot Videos"
-    - icon: "fontawesome/brands/slack"
-      link: "https://www.networktocode.com/community/"
-      name: "Network to Code Community"
     - icon: "fontawesome/brands/github"
-      link: "https://github.com/nautobot/nautobot"
+      link: "https://github.com/abates/nautobot-app-ssot-unifi"
       name: "GitHub Repo"
-    - icon: "fontawesome/brands/twitter"
-      link: "https://twitter.com/networktocode"
-      name: "Network to Code Twitter"
 markdown_extensions:
   - "markdown_version_annotations":
       admonition_tag: "???"
@@ -125,4 +111,3 @@ nav:
       - Code Reference:
           - "dev/code_reference/index.md"
           - Package: "dev/code_reference/package.md"
-  - Nautobot Docs Home ↗︎: "https://docs.nautobot.com"

@@ -34,7 +34,7 @@ all = []
 [project.urls]
 Homepage = "https://github.com/abates/nautobot-app-ssot-unifi"
 Repository = "https://github.com/abates/nautobot-app-ssot-unifi"
-Documentation = "https://docs.nautobot.com/projects/nautobot-ssot-unifi/en/latest/"
+Documentation = "https://github.com/abates/nautobot-app-ssot-unifi/tree/main/docs"
 
 [dependency-groups]
 dev = [
@@ -54,7 +54,6 @@ dev = [
     "mkdocstrings-python==1.5.2",
     "mkdocs-autorefs==0.5.0",
     "griffe==0.49.0",
-    "towncrier~=23.6.0",
     "to-json-schema",
     "jsonschema",
 ]
@@ -113,56 +112,3 @@ convention = "google"
 "nautobot_ssot_unifi/tests/*" = [
     "D",  # pydocstyle
 ]
-
-[tool.towncrier]
-package = "nautobot_ssot_unifi"
-directory = "changes"
-filename = "docs/admin/release_notes/version_X.Y.md"
-template = "development/towncrier_template.j2"
-start_string = "<!-- towncrier release notes start -->"
-issue_format = "[#{issue}](https://github.com/abates/nautobot-app-ssot-unifi/issues/{issue})"
-
-[[tool.towncrier.type]]
-directory = "security"
-name = "Security"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "added"
-name = "Added"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "changed"
-name = "Changed"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "deprecated"
-name = "Deprecated"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "removed"
-name = "Removed"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "fixed"
-name = "Fixed"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "dependencies"
-name = "Dependencies"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "documentation"
-name = "Documentation"
-showcontent = true
-
-[[tool.towncrier.type]]
-directory = "housekeeping"
-name = "Housekeeping"
-showcontent = true
