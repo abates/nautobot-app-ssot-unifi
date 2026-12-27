@@ -379,43 +379,9 @@ Once the containers are up and running, you should now see the new app installed
 !!! note
     You can even launch an `ngrok` service locally on your laptop, pointing to port 8080 (such as for chatops development), and it will point traffic directly to your Docker images.
 
-### Updating Python Version
+### Updating Python or Nautobot Version
 
-To update the Python version, you can update it within `tasks.py`.
-
-```python
-namespace = Collection("nautobot_ssot_unifi")
-namespace.configure(
-    {
-        "nautobot_ssot_unifi": {
-            ...
-            "python_ver": "3.11",
-	    ...
-        }
-    }
-)
-```
-
-Or set the `INVOKE_NAUTOBOT_SSOT_UNIFI_PYTHON_VER` variable.
-
-### Updating Nautobot Version
-
-To update the Nautobot version, you can update it within `tasks.py`.
-
-```python
-namespace = Collection("nautobot_ssot_unifi")
-namespace.configure(
-    {
-        "nautobot_ssot_unifi": {
-            ...
-            "nautobot_ver": "2.0.0",
-	    ...
-        }
-    }
-)
-```
-
-Or set the `INVOKE_NAUTOBOT_SSOT_UNIFI_NAUTOBOT_VER` variable.
+The Python and Nautobot versions used by the Docker dev environment are set via the `PYTHON_VER` and `NAUTOBOT_VER` variables in `development/.env`. Update them there, then run `invoke build` to rebuild the image.
 
 ## Other Miscellaneous Commands To Know
 

@@ -12,7 +12,7 @@ on: # yamllint disable-line rule:truthy rule:comments
   pull_request: ~
 
 env:
-  APP_NAME: "nautobot-app-ssot-unifi"
+  APP_NAME: "nautobot-ssot-unifi"
 
 jobs:
   bandit:
@@ -80,8 +80,8 @@ jobs:
         python-version: ["3.12"]
         nautobot-version: ["2.3.4"]
     env:
-      INVOKE_NAUTOBOT_SSOT_UNIFI_PYTHON_VER: "${{ matrix.python-version }}"
-      INVOKE_NAUTOBOT_SSOT_UNIFI_NAUTOBOT_VER: "${{ matrix.nautobot-version }}"
+      NAUTOBOT_VER: "${{ matrix.nautobot-version }}"
+      PYTHON_VER: "${{ matrix.python-version }}"
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v4"
@@ -130,8 +130,8 @@ jobs:
             nautobot-version: "2.3.4"
     runs-on: "ubuntu-24.04"
     env:
-      INVOKE_NAUTOBOT_SSOT_UNIFI_PYTHON_VER: "${{ matrix.python-version }}"
-      INVOKE_NAUTOBOT_SSOT_UNIFI_NAUTOBOT_VER: "${{ matrix.nautobot-version }}"
+      NAUTOBOT_VER: "${{ matrix.nautobot-version }}"
+      PYTHON_VER: "${{ matrix.python-version }}"
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v4"
