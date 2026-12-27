@@ -26,17 +26,17 @@ def _enrich_object_schema(schema, defaults, required):
 
 def _main():
     pyproject = toml.loads(Path("pyproject.toml").read_text())
-    url = urlparse(pyproject["tool"]["poetry"]["repository"])
+    url = urlparse(pyproject["project"]["urls"]["Repository"])
     _, owner, repository = url.path.split("/")
-    package_name = pyproject["tool"]["poetry"]["packages"][0]["include"]
+    package_name = pyproject["tool"]["uv"]["build-backend"]["module-name"][0]
     app_config = settings.PLUGINS_CONFIG[package_name]  # type: ignore
     schema_path = Path(package_name) / "app-config-schema.json"
     command = getenv("APP_CONFIG_SCHEMA_COMMAND", "")
     if command == "generate":
         schema = {
             "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "$id": f"https://raw.githubusercontent.com/{owner}/{repository}/develop/{package_name}/app-config-schema.json",
-            "$comment": "TBD: Update $id, replace `develop` with the future release tag",
+            "$id": f"https://raw.githubusercontent.com/{owner}/{repository}/main/{package_name}/app-config-schema.json",
+            "$comment": "TBD: Update $id, replace `main` with the future release tag",
             **SchemaBuilder().to_json_schema(app_config),  # type: ignore
         }
         app_config = import_module(package_name).config
