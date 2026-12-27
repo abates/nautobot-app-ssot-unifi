@@ -58,26 +58,17 @@ COPY . /source
 # Get container's installed Nautobot version as a forced constraint
 # NAUTOBOT_VER may be a branch name and not a published release therefor we need to get the installed version
 #  so pip can use it to recognize local constraints.
-RUN pip show nautobot | grep "^Version: " | sed -e 's/Version: /nautobot==/' > constraints.txt
+RUN python -c 'from importlib.metadata import version; print("nautobot==" + version("nautobot"))' > constraints.txt
 
-# Use Poetry to grab dev dependencies from the lock file
-# Can be improved in Poetry 1.2 which allows `poetry install --only dev`
-#
-# We can't use the entire freeze as it takes forever to resolve with rigidly fixed non-direct dependencies,
-#   especially those that are only direct to Nautobot but the container included versions slightly mismatch
-RUN uv export --format requirements-txt --no-hashes --all-extras -o poetry_freeze_base.txt
-RUN uv export --format requirements.txt --no-hashes --all-extras --group dev --output-file poetry_freeze_all.txt
-RUN sort poetry_freeze_base.txt poetry_freeze_all.txt | uniq -u > poetry_freeze_dev.txt
+# Export the additional development dependencies without replacing the base image's runtime.
+RUN uv export --frozen --no-dev --no-emit-project --format requirements-txt --no-hashes --all-extras -o requirements_base.txt
+RUN uv export --frozen --no-emit-project --format requirements-txt --no-hashes --all-extras --group dev -o requirements_all.txt
+RUN sort requirements_base.txt requirements_all.txt | uniq -u > requirements_dev.txt
 
-# Install all local project as editable, constrained on Nautobot version, to get any additional
-#   direct dependencies of the app
-RUN --mount=type=cache,target="/root/.cache/pip",sharing=locked \
-    pip install -c constraints.txt -e .[all]
-
-# Install any dev dependencies frozen from Poetry
-# Can be improved in Poetry 1.2 which allows `poetry install --only dev`
-RUN --mount=type=cache,target="/root/.cache/pip",sharing=locked \
-    pip install -c constraints.txt -r poetry_freeze_dev.txt
+RUN --mount=type=cache,target="/root/.cache/uv",sharing=locked \
+    uv pip install --system -c constraints.txt -e .[all]
+RUN --mount=type=cache,target="/root/.cache/uv",sharing=locked \
+    uv pip install --system -c constraints.txt -r requirements_dev.txt
 
 COPY development/nautobot_config.py ${NAUTOBOT_ROOT}/nautobot_config.py
 # !!! USE CAUTION WHEN MODIFYING LINES ABOVE
